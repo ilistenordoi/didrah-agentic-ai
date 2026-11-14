@@ -15,3 +15,5 @@
 .document-extraction li { margin-block: .65rem; }
 .document-extraction li p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .document-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}.document-method{padding:12px;border:1px solid var(--line);border-radius:10px;min-width:0}.document-method p{margin:5px 0}.document-method details{margin-top:10px}
+.evidence-search{margin-block:14px;padding:14px}.evidence-search article{padding:10px;border-top:1px solid var(--line)}.evidence-search input{min-width:0;flex:1}.evidence-search h3{margin-block:12px 4px}
+.evidence-search input{background:#fff;color:var(--ink);border:1px solid #87928c;border-radius:8px;padding:10px 12px;outline:none}.evidence-search input::placeholder{color:#68766f;opacity:1}.evidence-search input:focus-visible{border-color:var(--green);box-shadow:0 0 0 3px rgb(31 98 73 / 22%)}

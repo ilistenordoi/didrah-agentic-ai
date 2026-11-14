@@ -5,6 +5,7 @@ import { isBackendModeEnabled } from '@/lib/project-api';
 import { projectFileApi, type ProjectFile, type DatasetSummary } from '@/lib/project-file-api';
 import { DidrahApiError } from '@/lib/api-http';
 import { DocumentExtractionPanel } from '@/components/document-extraction';
+import { EvidenceSearch } from '@/components/evidence-search';
 
 type FileListState =
   | { status: 'loading' }
@@ -131,6 +132,7 @@ export function FileLibrary({ projectId }: { projectId: string }) {
 
   return <section className="panel file-library" aria-labelledby="file-library-title">
     <div className="section-heading"><div><span className="section-kicker">اسناد پروژه</span><h2 id="file-library-title">کتابخانه فایل</h2></div><span className="muted-count">فقط فایل‌های همین پروژه</span></div>
+    <EvidenceSearch projectId={projectId} />
     <form className="file-upload-form" onSubmit={submitUpload}>
       <label htmlFor="project-files">انتخاب فایل برای این پروژه</label>
       <p className="field-hint" id="file-upload-hint">فرمت‌های مجاز: XLSX، CSV، PDF، TXT و MD. سقف پیش‌فرض هر فایل ۱۰ مگابایت است.</p>

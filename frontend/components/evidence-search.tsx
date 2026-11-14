@@ -1,0 +1,12 @@
+'use client';
+import { useState } from 'react';
+import { DidrahApiError } from '@/lib/api-http';
+import { createEvidenceApi, type EvidenceSearchResult } from '@/lib/evidence-api';
+import { projectApiBaseUrl } from '@/lib/project-api';
+
+const evidenceApi=createEvidenceApi(projectApiBaseUrl);
+export function EvidenceSearch({projectId}:{projectId:string}) {
+ const [query,setQuery]=useState(''); const [result,setResult]=useState<EvidenceSearchResult|null>(null); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
+ async function submit(event:React.FormEvent){event.preventDefault();if(!query.trim()){setError('عبارت جست‌وجو را وارد کنید.');return} setBusy(true);setError('');setResult(null);try{setResult(await evidenceApi.search(projectId,query,10))}catch(e){setError(e instanceof DidrahApiError?e.message:'جست‌وجوی منابع انجام نشد.')}finally{setBusy(false)}}
+ return <section className="panel evidence-search"><h2>جست‌وجوی منابع</h2><form onSubmit={submit}><label htmlFor="source-query">عبارت مرتبط با مسئله</label><div className="file-upload-actions"><input id="source-query" placeholder="مثلاً: تصویر برند، بازخورد مشتریان" value={query} onChange={e=>setQuery(e.target.value)} maxLength={200}/><button className="primary-button" disabled={busy}>{busy?'در حال جست‌وجو…':'جست‌وجو'}</button></div></form>{error&&<p role="alert" className="form-error">{error}</p>}{result&&<><p>این منابع فقط گزینه‌های مرتبط برای بررسی هستند؛ نتیجه‌گیری راهبردی انجام نشده است.</p><h3>متن اسناد ({result.documents.length})</h3>{result.documents.map((x,i)=><article key={`${x.fileName}-${x.method}-${i}`}><strong>{x.fileName} · {x.method==='ocr'?'OCR':'استخراج متن'} · {x.pageNumber?`صفحه ${x.pageNumber}`:`خط ${x.startLine}–${x.endLine}`}</strong><p className="dataset-warning">{x.qualityStatus} · نیازمند بررسی انسانی؛ شاهد تأییدشده نیست</p><p dir="auto">{x.text.slice(0,500)}</p><small>تطبیق: {x.matchedTerms.join('، ')}</small></article>)}<h3>داده‌های ساخت‌یافته ({result.structuredData.length})</h3>{result.structuredData.map((x,i)=><article key={`${x.fileName}-${x.sheetName}-${i}`}><strong>{x.fileName} · {x.sheetName??'CSV'} · {x.rowCount} ردیف</strong><p>ستون‌ها: {x.columns.map(c=>`${c.name} (${c.dataType})`).join('، ')}</p><small>تطبیق: {x.matchedTerms.join('، ')}</small></article>)}{!result.documents.length&&!result.structuredData.length&&<p>منبعی با این واژه‌ها پیدا نشد.</p>}</>}</section>
+}

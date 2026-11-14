@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {createEvidenceApi,parseEvidenceSearch}=require('../.api-test-build/evidence-api.js');
+const {DidrahApiError}=require('../.api-test-build/api-http.js');
+const good={limitations:[],documents:[],structuredData:[]};
+test('empty search results include both typed categories',()=>assert.deepEqual(parseEvidenceSearch(good),good));
+test('malformed incomplete response reproducing missing structuredData fails safely',()=>assert.throws(()=>parseEvidenceSearch({limitations:[],documents:[]}),e=>e instanceof DidrahApiError&&e.code==='invalid_response'));
+test('valid document and dataset candidates are accepted',()=>assert.equal(parseEvidenceSearch({...good,documents:[{fileName:'x.pdf',method:'ocr',qualityStatus:'needs_review',pageNumber:2,startLine:null,endLine:null,text:'متن',matchedTerms:['متن'],retrievalEligible:false}],structuredData:[{fileName:'x.xlsx',sheetName:'Survey',rowCount:4,columns:[{name:'brand',dataType:'text'}],matchedTerms:['brand']}]}).structuredData.length,1));
+test('API error remains a handled rejection',async()=>{const api=createEvidenceApi('http://localhost:8000/api/v1',async()=>new Response(JSON.stringify({error:{code:'http_503'}}),{status:503}));await assert.rejects(api.search('p','x'),DidrahApiError)});
+test('API validates malformed successful payload',async()=>{const api=createEvidenceApi('http://localhost:8000/api/v1',async()=>new Response(JSON.stringify({documents:[]}),{status:200}));await assert.rejects(api.search('p','x'),e=>e instanceof DidrahApiError&&e.code==='invalid_response')});

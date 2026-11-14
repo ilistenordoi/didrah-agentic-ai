@@ -142,3 +142,45 @@ class DocumentExtractionRead(ProjectSchema):
     extracted_at: datetime | None
     segment_count: int
     segments: list[SourceSegmentRead]
+
+
+class EvidenceDocumentMatch(ProjectSchema):
+    kind: str
+    file_id: UUID
+    file_name: str
+    method: str
+    quality_status: str
+    quality_warnings: list[str]
+    page_number: int | None
+    start_line: int | None
+    end_line: int | None
+    segment_id: UUID
+    text: str
+    matched_terms: list[str]
+    retrieval_eligible: bool
+    eligibility_reason: str
+
+
+class EvidenceDatasetCandidate(ProjectSchema):
+    kind: str
+    dataset_id: UUID
+    file_id: UUID
+    file_name: str
+    sheet_index: int
+    sheet_name: str | None
+    row_count: int
+    column_count: int
+    columns: list[dict[str, Any]]
+    observations: list[dict[str, Any]]
+    concerns: list[dict[str, Any]]
+    matched_terms: list[str]
+    retrieval_eligible: bool
+    eligibility_reason: str
+
+
+class EvidenceSearchRead(ProjectSchema):
+    query: str
+    matching: str
+    limitations: list[str]
+    documents: list[EvidenceDocumentMatch]
+    structured_data: list[EvidenceDatasetCandidate]
