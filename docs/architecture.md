@@ -20,3 +20,11 @@ Start the FastAPI service from `backend/` after configuring `.env` and applying 
 ## Planned evolution
 
 Legacy localStorage records need an explicit, user-controlled import flow before they enter PostgreSQL. Future work can add organization authentication and enforce organization-scoped access, file management improvements, Excel/CSV processing and preview, evidence/RAG, strategy workflows, approvals, reports, versioning, and monitoring. These are not implied by an uploaded status.
+
+## Structured data assessment
+
+`POST /api/v1/projects/{project_id}/files/{file_id}/process` explicitly inspects an uploaded CSV or XLSX. `GET /api/v1/projects/{project_id}/files/{file_id}/datasets` returns persisted summaries. Both require the file to belong to the requested project. Revision `0003_create_datasets` adds the `datasets` table with a unique file ID and sheet index, project ID, sheet name, factual counts, per-column type/null metadata, source column indexes, structural observations, possible concerns, processing time, and outcome. Reprocessing updates the same dataset IDs. The original file bytes and project records remain unchanged.
+
+CSV input uses UTF-8 or UTF-8 with BOM; other encodings are reported as unreadable. XLSX uses openpyxl in read-only, cached-value mode with external links disabled. Macros and formulas are never executed. Formula cells without cached values may appear as missing. Every worksheet receives its own summary, including empty sheets. Pandas is used only for deterministic duplicate-row calculation, not forecasting or strategic interpretation.
+
+Synchronous processing is limited to 10 MiB uploaded files, 30 sheets, 50,000 data rows per sheet, 200 columns, 500,000 cells, 10,000 characters per cell, and a 15-second row-reading limit. These settings are intended for a local 8 GB machine; row, column, and cell limits are configurable in `backend/.env`. The stored summaries contain no full dataset rows. Future agent tools may discover schemas through the project-scoped metadata repository and reopen originals only through the controlled storage path helper. No automatic file selection, embeddings, or AI analysis exists.

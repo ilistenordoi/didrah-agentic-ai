@@ -46,3 +46,9 @@ Uploads accept `.xlsx`, `.csv`, `.pdf`, `.txt`, and `.md`, enforce a configurabl
 Project-scoped routes check the parent project and query file metadata by project ID. With no authentication, project scope is not a complete authorization boundary. Local disk is for this single-machine MVP, not shared or durable production storage. Treat all uploaded contents as untrusted data; the application does not execute them.
 
 Backend checks run with `pytest` from `backend/`. Frontend/API startup instructions are in the root README.
+
+## Structured data processing
+
+Run `alembic upgrade head` only after confirming the PostgreSQL target. Revision `0003_create_datasets` adds the `datasets` metadata table without changing originals or existing project records. Use `POST /api/v1/projects/{id}/files/{file_id}/process` to inspect an uploaded CSV/XLSX on request, and `GET /api/v1/projects/{id}/files/{file_id}/datasets` to retrieve summaries. Processing is idempotent by file ID and worksheet index.
+
+CSV accepts UTF-8 (with optional BOM). XLSX worksheets are read independently using cached values, with external links disabled. No macros or formulas run. The original file remains in `FILE_STORAGE_DIR`; summaries store row/column counts, inferred types, nulls, duplicate rows, structural observations, and possible concerns with source column/row references. Default bounds are 30 sheets, 50,000 data rows per sheet, 200 columns, 500,000 cells, 10,000 characters per cell, and 15 seconds for row reading. The three dataset size limits are configurable through `MAX_DATASET_ROWS`, `MAX_DATASET_COLUMNS`, and `MAX_DATASET_CELLS`. No row preview, AI analysis, or embeddings are implemented.

@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.repositories.datasets import list_datasets, save_summaries
+from app.services.dataset_processing import ProcessingError, inspect_file, original_path
 from app.db import get_db
-from app.repositories.project_files import list_project_files
+from app.repositories.project_files import get_project_file, list_project_files
 from app.repositories.projects import get_project
-from app.schemas.project import ProjectFileRead
+from app.schemas.project import DatasetRead, ProjectFileRead
 from app.services.file_storage import store_project_upload
 
 router = APIRouter(prefix="/projects", tags=["project files"])
@@ -39,3 +41,34 @@ def get_project_files(
 ) -> list[ProjectFileRead]:
     require_project(session, project_id)
     return list_project_files(session, project_id)
+
+
+@router.get("/{project_id}/files/{file_id}/datasets", response_model=list[DatasetRead])
+def get_file_datasets(project_id: UUID, file_id: UUID, session: Session = Depends(get_db)):
+    require_project(session, project_id)
+    if get_project_file(session, project_id, file_id) is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    return list_datasets(session, project_id, file_id)
+
+
+@router.post("/{project_id}/files/{file_id}/process", response_model=list[DatasetRead])
+def process_project_file(project_id: UUID, file_id: UUID, session: Session = Depends(get_db)):
+    require_project(session, project_id)
+    record = get_project_file(session, project_id, file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    if record.file_type not in {"csv", "xlsx"}:
+        raise HTTPException(status_code=415, detail="Only CSV and XLSX files are supported")
+    try:
+        path = original_path(record.storage_key, record.file_type, get_settings())
+        summaries = inspect_file(path, record.file_type, get_settings())
+        result = save_summaries(session, project_id, file_id, summaries)
+        record.status = "processed"
+        session.commit()
+        return result
+    except ProcessingError as exc:
+        session.rollback()
+        record.status = "failed"
+        session.commit()
+        raise HTTPException(status_code=422 if exc.code != "source_unavailable" else 404,
+                            detail=str(exc)) from exc

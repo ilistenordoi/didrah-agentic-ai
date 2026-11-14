@@ -98,3 +98,20 @@ class ProjectFileRead(ProjectSchema):
     size_bytes: int
     uploaded_at: datetime
     status: ProjectFileStatus
+
+
+class DatasetRead(ProjectSchema):
+    id: UUID
+    project_id: UUID
+    file_id: UUID
+    sheet_index: int
+    sheet_name: str | None
+    row_count: int
+    column_count: int
+    null_count: int
+    duplicate_row_count: int
+    columns: list[dict[str, Any]]
+    observations: list[dict[str, Any]]
+    concerns: list[dict[str, Any]]
+    processed_at: datetime
+    outcome: str

@@ -13,3 +13,7 @@ def list_project_files(session: Session, project_id: UUID) -> list[ProjectFile]:
         .order_by(ProjectFile.uploaded_at.desc(), ProjectFile.id)
     )
     return list(session.scalars(statement).all())
+
+
+def get_project_file(session: Session, project_id: UUID, file_id: UUID) -> ProjectFile | None:
+    return session.scalar(select(ProjectFile).where(ProjectFile.project_id == project_id, ProjectFile.id == file_id))

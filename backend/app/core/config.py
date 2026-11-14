@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     file_storage_dir: Path = Path("storage/uploads")
     max_upload_size_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    max_dataset_rows: int = Field(default=50_000, gt=0)
+    max_dataset_columns: int = Field(default=200, gt=0)
+    max_dataset_cells: int = Field(default=500_000, gt=0)
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { formatDate } from '@/lib/projects';
 import { isBackendModeEnabled } from '@/lib/project-api';
-import { projectFileApi, type ProjectFile } from '@/lib/project-file-api';
+import { projectFileApi, type ProjectFile, type DatasetSummary } from '@/lib/project-file-api';
 import { DidrahApiError } from '@/lib/api-http';
 
 type FileListState =
@@ -13,6 +13,10 @@ type FileListState =
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${new Intl.NumberFormat('fa-IR').format(Math.max(1, Math.round(bytes / 1024)))} کیلوبایت`;
   return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} مگابایت`;
+}
+
+function issueLabel(code: string): string {
+  return ({ empty_dataset: 'برگه خالی', unnamed_header: 'ستون بدون عنوان', repeated_header: 'عنوان ستون تکراری', uneven_row: 'تعداد ستون‌های ردیف ناسازگار', mixed_types: 'نوع داده ترکیبی' } as Record<string, string>)[code] ?? 'مسئله ساختاری';
 }
 
 function fileStatusLabel(status: ProjectFile['status']): string {
@@ -33,6 +37,31 @@ export function FileLibrary({ projectId }: { projectId: string }) {
   const [isUploading, setIsUploading] = useState(false);
   const uploadLock = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [summaries, setSummaries] = useState<Record<string, DatasetSummary[]>>({});
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [processingFile, setProcessingFile] = useState<string | null>(null);
+  const [processingError, setProcessingError] = useState('');
+
+  async function inspectFile(file: ProjectFile, process: boolean) {
+    if (processingFile) return;
+    setProcessingFile(file.id);
+    setProcessingError('');
+    try {
+      const datasets = process
+        ? await projectFileApi.process(projectId, file.id)
+        : await projectFileApi.datasets(projectId, file.id);
+      setSummaries(current => ({ ...current, [file.id]: datasets }));
+      setActiveFile(file.id);
+      if (process) setListState({ status: 'ready', files: await projectFileApi.list(projectId) });
+    } catch (error) {
+      setProcessingError(error instanceof DidrahApiError ? error.message : 'بررسی ساختار داده انجام نشد. دوباره تلاش کنید.');
+      if (process) {
+        try { setListState({ status: 'ready', files: await projectFileApi.list(projectId) }); } catch { /* retain current list */ }
+      }
+    } finally {
+      setProcessingFile(null);
+    }
+  }
 
   useEffect(() => {
     if (!isBackendModeEnabled) return;
@@ -112,7 +141,8 @@ export function FileLibrary({ projectId }: { projectId: string }) {
       {listState.status === 'loading' && <div className="data-state" role="status">در حال دریافت فایل‌های پروژه…</div>}
       {listState.status === 'error' && <div className="data-state error-state" role="alert"><strong>فهرست فایل‌ها بارگذاری نشد</strong><p>{listState.message}</p><button className="secondary-button" type="button" onClick={() => { setListState({ status: 'loading' }); setReloadVersion(value => value + 1); }}>تلاش دوباره</button></div>}
       {listState.status === 'ready' && !listState.files.length && <div className="empty-state file-empty-state"><span className="empty-icon" aria-hidden="true">▧</span><strong>هنوز فایلی برای این پروژه بارگذاری نشده است</strong><p>فایل‌های افزوده‌شده فقط به همین پروژه پیوند داده می‌شوند.</p></div>}
-      {listState.status === 'ready' && listState.files.length > 0 && <div className="file-list">{listState.files.map(file => <div className="file-row" key={file.id}><span className="file-symbol" aria-hidden="true">{file.fileType.toUpperCase()}</span><span className="file-main"><strong>{file.originalFilename}</strong><small>{file.fileType.toUpperCase()} <i>·</i> {formatFileSize(file.sizeBytes)} <i>·</i> {formatDate(file.uploadedAt)}</small></span><span className={`badge file-status file-status-${file.status}`}>{fileStatusLabel(file.status)}</span></div>)}</div>}
+      {processingError && <p className="form-error" role="alert">{processingError}</p>}
+      {listState.status === 'ready' && listState.files.length > 0 && <div className="file-list">{listState.files.map(file => <div key={file.id}><div className="file-row"><span className="file-symbol" aria-hidden="true">{file.fileType.toUpperCase()}</span><span className="file-main"><strong>{file.originalFilename}</strong><small>{file.fileType.toUpperCase()} <i>·</i> {formatFileSize(file.sizeBytes)} <i>·</i> {formatDate(file.uploadedAt)}</small></span><span className={`badge file-status file-status-${file.status}`}>{processingFile === file.id ? 'در حال بررسی…' : fileStatusLabel(file.status)}</span>{['csv','xlsx'].includes(file.fileType) && <span className="file-actions"><button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, true)}>بررسی ساختار داده</button>{file.status === 'processed' && <button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, false)}>نمایش خلاصه</button>}</span>}</div>{activeFile === file.id && summaries[file.id] && <div className="dataset-summaries">{summaries[file.id].map(dataset => <details key={dataset.id} open={summaries[file.id].length === 1}><summary>{dataset.sheetName ?? 'داده CSV'} · {dataset.rowCount} ردیف · {dataset.columnCount} ستون</summary><p>{dataset.nullCount} مقدار خالی · {dataset.duplicateRowCount} ردیف تکراری</p><ul>{dataset.columns.map(column => <li key={column.sourceColumnIndex}>{column.sourceColumnIndex}. {column.name} — {column.dataType} · {column.nullCount} خالی</li>)}</ul>{[...dataset.observations, ...dataset.concerns].map((item, index) => <p className="dataset-warning" key={index}>{issueLabel(item.code)}{'column' in item ? ` · ستون ${item.column}` : ''}{'row' in item ? ` · ردیف ${item.row}` : ''}</p>)}</details>)}</div>}</div>)}</div>}
     </div>
   </section>;
 }

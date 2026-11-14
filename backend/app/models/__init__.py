@@ -3,3 +3,5 @@ from app.models.project import Project
 from app.models.project_file import ProjectFile
 
 __all__ = ["Base", "Project", "ProjectFile"]
+from app.models.dataset import Dataset
+__all__.append('Dataset')

@@ -14,6 +14,16 @@ export interface ProjectFile {
   status: ProjectFileStatus;
 }
 
+
+export interface DatasetSummary {
+  id: string; projectId: string; fileId: string; sheetIndex: number; sheetName: string | null;
+  rowCount: number; columnCount: number; nullCount: number; duplicateRowCount: number;
+  columns: { name: string; sourceColumnIndex: number; dataType: string; nullCount: number }[];
+  observations: { code: string; row?: number; column?: number; name?: string }[];
+  concerns: { code: string; column?: number; types?: string[] }[];
+  processedAt: string; outcome: string;
+}
+
 const supportedTypes: ProjectFileType[] = ['xlsx', 'csv', 'pdf', 'txt', 'md'];
 const statuses: ProjectFileStatus[] = ['uploaded', 'processing', 'processed', 'failed'];
 
@@ -30,6 +40,12 @@ export function createProjectFileApi(baseUrl: string, fetcher: typeof fetch = fe
   const request = createApiRequest(baseUrl, fetcher);
 
   return {
+    async datasets(projectId: string, fileId: string): Promise<DatasetSummary[]> {
+      return request<DatasetSummary[]>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/datasets`);
+    },
+    async process(projectId: string, fileId: string): Promise<DatasetSummary[]> {
+      return request<DatasetSummary[]>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/process`, { method: 'POST' });
+    },
     async list(projectId: string): Promise<ProjectFile[]> {
       const body = await request<unknown>(`projects/${encodeURIComponent(projectId)}/files`);
       if (!Array.isArray(body) || !body.every(isProjectFile)) {
