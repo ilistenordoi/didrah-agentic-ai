@@ -1,13 +1,10 @@
 # Didrah (دیدراه)
 
-Didrah is a strategic decision-support workspace. The current frontend MVP lets organizational decision-makers record and revisit Brand Strategy issues.
+Didrah is a strategic decision-support workspace. The current frontend provides a Persian RTL Brand Strategy project flow. A separate FastAPI/PostgreSQL backend foundation now provides project CRUD routes; the frontend remains on localStorage and does not call the API yet.
 
-## Requirements
+## Frontend
 
-- Node.js 20.9 or newer
-- npm
-
-## Install and run
+Requirements: Node.js 20.9 or newer and npm.
 
 ```sh
 cd frontend
@@ -15,17 +12,32 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>.
+Open <http://localhost:3000>. Run checks from `frontend/` with `npm run lint` and `npm run build`.
 
-## Quality commands
+## Backend
 
-Run these from `frontend/`:
+Requirements: Python 3.11 or newer and a PostgreSQL server/database you have provisioned and selected. PostgreSQL was not found installed or listening on the checked local port in the development environment used for this task. No database or schema was created.
 
 ```sh
-npm run lint
-npm run build
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+cp .env.example .env
 ```
+
+Edit `backend/.env` with the URL for your intended PostgreSQL database. Review the target carefully; the app never creates a database. After PostgreSQL is installed/configured and the dedicated target database exists, run from `backend/`:
+
+```sh
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+The API runs at <http://127.0.0.1:8000>; OpenAPI docs are at `/docs`. Its health route is `GET /api/v1/health`; project CRUD routes are under `/api/v1/projects`. Backend checks run with `pytest` from `backend/`.
 
 ## Current limitations
 
-Projects are saved only in this browser's localStorage. Brand Strategy is the implemented MVP path; the other four paths are marked Demo. No AI analysis, orchestration, monitoring, authentication, approvals, reporting, database, or API is implemented. See [docs/product.md](docs/product.md) and [docs/architecture.md](docs/architecture.md).
+The browser dashboard still persists only to localStorage. Backend API behavior has not yet been verified against PostgreSQL because PostgreSQL is unavailable in the current environment. There is no authentication; current backend project queries are restricted to rows without an organization assignment, which is only a foundation for later organization scoping. No AI analysis, orchestration, monitoring, evidence/RAG, file processing, approval workflow, or reporting is implemented.
+
+See [docs/product.md](docs/product.md), [docs/architecture.md](docs/architecture.md), and [docs/roadmap.md](docs/roadmap.md).

@@ -1,0 +1,75 @@
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def to_camel(value: str) -> str:
+    first, *rest = value.split("_")
+    return first + "".join(part.capitalize() for part in rest)
+
+
+class StrategyPath(StrEnum):
+    BRAND = "brand"
+    BUSINESS = "business"
+    COMMUNICATIONS = "communications"
+    PRODUCT = "product"
+    VISUAL_IDENTITY = "visual-identity"
+
+
+class ProjectStatus(StrEnum):
+    DRAFT = "draft"
+    IN_PROGRESS = "in-progress"
+    COMPLETED = "completed"
+
+
+class ProjectSchema(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        from_attributes=True,
+        use_enum_values=True,
+    )
+
+
+class ProjectCreate(ProjectSchema):
+    issue_description: str = Field(min_length=1, max_length=20_000)
+    strategy_path: StrategyPath = StrategyPath.BRAND
+
+    @field_validator("issue_description", mode="before")
+    @classmethod
+    def trim_issue_description(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class ProjectUpdate(ProjectSchema):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    issue_description: str | None = Field(default=None, min_length=1, max_length=20_000)
+    strategy_path: StrategyPath | None = None
+    status: ProjectStatus | None = None
+
+    @field_validator("title", "issue_description", mode="before")
+    @classmethod
+    def trim_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def reject_null_updates(self) -> "ProjectUpdate":
+        for field_name in self.model_fields_set:
+            if getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        if not self.model_fields_set:
+            raise ValueError("At least one field must be provided")
+        return self
+
+
+class ProjectRead(ProjectSchema):
+    id: UUID
+    title: str
+    issue_description: str
+    strategy_path: StrategyPath
+    status: ProjectStatus
+    created_at: datetime
+    updated_at: datetime

@@ -1,0 +1,1 @@
+"""Didrah backend application package."""
