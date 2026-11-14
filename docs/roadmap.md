@@ -1,7 +1,7 @@
 # Development roadmap
 
-1. **Frontend Foundation — completed.** Next.js dashboard, RTL project creation/list/detail flow, and temporary localStorage persistence.
-2. **Backend and PostgreSQL — current.** FastAPI, SQLAlchemy, Alembic migration, PostgreSQL configuration, health endpoint, and project CRUD foundation. Database provisioning and frontend API integration remain to be verified/configured.
+1. **Frontend Foundation — completed.** Next.js dashboard, RTL project creation/list/detail flow, and legacy localStorage persistence.
+2. **Backend and PostgreSQL — implementation complete; live integration verification pending.** FastAPI, SQLAlchemy, Alembic, PostgreSQL project CRUD, and typed frontend API mode are implemented. Local CRUD verification requires the configured `didrah_dev` PostgreSQL service to be reachable. Frontend API mode leaves legacy localStorage untouched.
 3. **File Upload and Management — planned.**
 4. **Excel/CSV Processing and Preview — planned.**
 5. **Evidence Library and RAG — planned.**

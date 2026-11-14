@@ -18,7 +18,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 ```
 
 Edit `.env` and set `DATABASE_URL` to the PostgreSQL database you intend to use. The example uses placeholder local development values. Install/configure PostgreSQL separately if needed; do not point migrations at a shared or existing database until you have confirmed the target and its safety.

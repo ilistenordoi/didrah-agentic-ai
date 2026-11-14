@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:api": "tsc lib/project-api.ts --target ES2022 --module ESNext --moduleResolution bundler --outDir .api-test-build --lib ES2022,DOM --skipLibCheck --types node && node --test lib/project-api.test.mjs"
   },
   "dependencies": {
     "next": "^16.0.0",
@@ -22,5 +23,6 @@
     "eslint-config-next": "^16.0.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.1.0"
-  }
+  },
+  "type": "module"
 }
