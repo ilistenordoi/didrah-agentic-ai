@@ -24,6 +24,24 @@ export interface DatasetSummary {
   processedAt: string; outcome: string;
 }
 
+export interface DocumentExtraction {
+  id: string | null;
+  projectId: string;
+  fileId: string;
+  method: 'standard' | 'ocr';
+  status: 'not_extracted' | 'extracted' | 'empty' | 'failed';
+  qualityStatus: 'unverified' | 'needs_review';
+  qualityWarnings: string[];
+  errorCode: string | null;
+  extractedAt: string | null;
+  segmentCount: number;
+  segments: {
+    id: string; projectId: string; fileId: string; ordinal: number;
+    pageNumber: number | null; startLine: number | null; endLine: number | null;
+    text: string; status: string; extractedAt: string;
+  }[];
+}
+
 const supportedTypes: ProjectFileType[] = ['xlsx', 'csv', 'pdf', 'txt', 'md'];
 const statuses: ProjectFileStatus[] = ['uploaded', 'processing', 'processed', 'failed'];
 
@@ -40,6 +58,12 @@ export function createProjectFileApi(baseUrl: string, fetcher: typeof fetch = fe
   const request = createApiRequest(baseUrl, fetcher);
 
   return {
+    async extraction(projectId: string, fileId: string, method: 'standard' | 'ocr' = 'standard'): Promise<DocumentExtraction> {
+      return request<DocumentExtraction>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/extraction${method === 'ocr' ? '?method=ocr' : ''}`);
+    },
+    async extract(projectId: string, fileId: string, method: 'standard' | 'ocr' = 'standard'): Promise<DocumentExtraction> {
+      return request<DocumentExtraction>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/extract${method === 'ocr' ? '?method=ocr' : ''}`, { method: 'POST' });
+    },
     async datasets(projectId: string, fileId: string): Promise<DatasetSummary[]> {
       return request<DatasetSummary[]>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/datasets`);
     },

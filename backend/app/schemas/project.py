@@ -115,3 +115,30 @@ class DatasetRead(ProjectSchema):
     concerns: list[dict[str, Any]]
     processed_at: datetime
     outcome: str
+
+
+class SourceSegmentRead(ProjectSchema):
+    id: UUID
+    project_id: UUID
+    file_id: UUID
+    ordinal: int
+    page_number: int | None
+    start_line: int | None
+    end_line: int | None
+    text: str
+    status: str
+    extracted_at: datetime
+
+
+class DocumentExtractionRead(ProjectSchema):
+    id: UUID | None
+    project_id: UUID
+    file_id: UUID
+    method: str
+    status: str
+    quality_status: str
+    quality_warnings: list[str]
+    error_code: str | None
+    extracted_at: datetime | None
+    segment_count: int
+    segments: list[SourceSegmentRead]

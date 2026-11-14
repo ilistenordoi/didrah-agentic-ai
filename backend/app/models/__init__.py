@@ -5,3 +5,5 @@ from app.models.project_file import ProjectFile
 __all__ = ["Base", "Project", "ProjectFile"]
 from app.models.dataset import Dataset
 __all__.append('Dataset')
+from app.models.document import DocumentExtraction, SourceSegment
+__all__.extend(["DocumentExtraction", "SourceSegment"])

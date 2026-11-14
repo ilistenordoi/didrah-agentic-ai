@@ -66,3 +66,45 @@ test('file upload exposes size and server errors clearly', async () => {
     return true;
   });
 });
+
+test('document extraction uses project and file scoped routes', async () => {
+  const calls = [];
+  const body = { id: null, projectId, fileId: projectFile.id, status: 'not_extracted',
+    errorCode: null, extractedAt: null, segmentCount: 0, segments: [] };
+  const api = createProjectFileApi('http://localhost:8000/api/v1', async (url, init) => {
+    calls.push({ url, method: init?.method ?? 'GET' });
+    return jsonResponse(body);
+  });
+  await api.extraction(projectId, projectFile.id);
+  await api.extract(projectId, projectFile.id);
+  assert.deepEqual(calls, [
+    { url: `http://localhost:8000/api/v1/projects/${projectId}/files/${projectFile.id}/extraction`, method: 'GET' },
+    { url: `http://localhost:8000/api/v1/projects/${projectId}/files/${projectFile.id}/extract`, method: 'POST' },
+  ]);
+});
+
+test('document extraction exposes API failures', async () => {
+  const api = createProjectFileApi('http://localhost:8000/api/v1', async () => jsonResponse({
+    error: { code: 'http_422', message: 'No extractable text was found; OCR is not available' },
+  }, 422));
+  await assert.rejects(api.extract(projectId, projectFile.id), error => {
+    assert.ok(error instanceof DidrahApiError);
+    assert.equal(error.status, 422);
+    return true;
+  });
+});
+
+test('OCR uses distinct project-file method routes', async () => {
+  const calls = [];
+  const api = createProjectFileApi('http://localhost:8000/api/v1', async (url, init) => {
+    calls.push({ url, method: init?.method ?? 'GET' });
+    return jsonResponse({ id: null, projectId, fileId: projectFile.id, method: 'ocr',
+      status: 'not_extracted', qualityStatus: 'unverified', qualityWarnings: [],
+      errorCode: null, extractedAt: null, segmentCount: 0, segments: [] });
+  });
+  await api.extraction(projectId, projectFile.id, 'ocr');
+  await api.extract(projectId, projectFile.id, 'ocr');
+  assert.equal(calls[0].url, `http://localhost:8000/api/v1/projects/${projectId}/files/${projectFile.id}/extraction?method=ocr`);
+  assert.equal(calls[1].url, `http://localhost:8000/api/v1/projects/${projectId}/files/${projectFile.id}/extract?method=ocr`);
+  assert.equal(calls[1].method, 'POST');
+});

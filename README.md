@@ -55,7 +55,7 @@ npm run build
 
 ## Current limitations
 
-Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. Uploaded files are only marked uploaded: no spreadsheet preview, PDF extraction, analysis, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. No AI analysis, orchestration, monitoring, evidence/RAG, file processing, approvals, or reports are implemented.
+Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. CSV/XLSX structure checks, PDF/TXT/MD standard text extraction, and PDF OCR run only when requested. No spreadsheet row preview, automatic OCR, analysis, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. No AI analysis, orchestration, monitoring, evidence retrieval/RAG, approvals, or reports are implemented.
 
 See [docs/product.md](docs/product.md), [docs/architecture.md](docs/architecture.md), and [docs/roadmap.md](docs/roadmap.md).
 
@@ -70,3 +70,15 @@ alembic upgrade head
 ```
 
 This creates `datasets` and preserves existing tables and file bytes. CSV supports UTF-8 and UTF-8 with BOM. The limits are 30 sheets, 50,000 rows per sheet, 200 columns, 500,000 cells, 10,000 characters per cell, and 15 seconds for row reading; `MAX_DATASET_ROWS`, `MAX_DATASET_COLUMNS`, and `MAX_DATASET_CELLS` can be set in `backend/.env`. Summaries contain counts, column types, header/row observations, and possible type concerns. They contain no strategic conclusions or full row preview. Formulas are read only from cached values and are never executed; unavailable cached values may be counted as missing.
+
+## Document text extraction
+
+After confirming the PostgreSQL target, apply the additive migration from `backend/` with `alembic upgrade head`. Revision `0004_create_document_extractions` creates `document_extractions` and `source_segments`; it does not change existing project/file rows or original bytes. Start backend with `uvicorn app.main:app --reload` and frontend with `npm run dev` from their respective directories. In a backend-connected project File Library, upload a PDF, TXT, or MD file and choose **استخراج متن**. The status, segment count, and page/line references remain available after refresh. Repeating extraction updates the same records.
+
+The backend accepts UTF-8 text (optional BOM), extracts text-based PDF pages without OCR, and keeps exact source references where possible. Encrypted, damaged, empty, and image-only PDFs receive explicit failure/empty states. Configurable limits in `backend/.env` include `MAX_DOCUMENT_PAGES`, `MAX_DOCUMENT_CHARACTERS`, and `MAX_PDF_PAGE_STREAM_BYTES`; the default uploaded-file limit is 10 MiB. Extraction is synchronous, and its 20-second cooperative limit is not a hard kill switch for a PDF parser call. Source text is untrusted data. No document is summarized or analyzed by AI.
+
+## Compare PDF text and OCR
+
+Install Tesseract locally with both `fas` and `eng` language data before using OCR; verify with `tesseract --list-langs`. The backend also needs the declared PyMuPDF Python package (`pip install -e '.[dev]'` in its virtual environment). After confirming `DATABASE_URL` and applying the pending additive `0004_create_document_extractions` migration with `alembic upgrade head`, start backend and frontend as above. Upload or open a PDF in a backend-connected project, select **استخراج متن PDF** and **استخراج با OCR** separately, then open each method's page-referenced preview. Reload to confirm both results persist; retry either method to confirm it updates only its own record. TXT/MD retain **استخراج متن**.
+
+OCR is explicit, not an automatic fallback. It uses 300 DPI, at most 10 pages, 12 million pixels/page, 20 seconds per OCR page, and a 90-second cooperative total limit. Results are unverified or need review, especially for tables and mixed Persian/English text. Neither method is trusted evidence or AI analysis. A future human review step is required before these passages could be used as verified evidence.

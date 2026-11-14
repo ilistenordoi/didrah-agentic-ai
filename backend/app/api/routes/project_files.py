@@ -1,15 +1,20 @@
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.repositories.datasets import list_datasets, save_summaries
+from app.repositories.document_extractions import result as extraction_result, save_extraction
 from app.services.dataset_processing import ProcessingError, inspect_file, original_path
+from app.services.document_extraction import ExtractionError, extract_document, source_path
+from app.services.pdf_ocr import ocr_pdf
+from app.services.extraction_quality import assess_quality
 from app.db import get_db
 from app.repositories.project_files import get_project_file, list_project_files
 from app.repositories.projects import get_project
-from app.schemas.project import DatasetRead, ProjectFileRead
+from app.schemas.project import DatasetRead, DocumentExtractionRead, ProjectFileRead
 from app.services.file_storage import store_project_upload
 
 router = APIRouter(prefix="/projects", tags=["project files"])
@@ -71,4 +76,51 @@ def process_project_file(project_id: UUID, file_id: UUID, session: Session = Dep
         record.status = "failed"
         session.commit()
         raise HTTPException(status_code=422 if exc.code != "source_unavailable" else 404,
+                            detail=str(exc)) from exc
+
+
+@router.get("/{project_id}/files/{file_id}/extraction", response_model=DocumentExtractionRead)
+def get_document_extraction(project_id: UUID, file_id: UUID,
+                            method: Literal["standard", "ocr"] = "standard",
+                            session: Session = Depends(get_db)):
+    require_project(session, project_id)
+    record = get_project_file(session, project_id, file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    if record.file_type not in {"pdf", "txt", "md"}:
+        raise HTTPException(status_code=415, detail="Only PDF, TXT, and MD files are supported")
+    if method == "ocr" and record.file_type != "pdf":
+        raise HTTPException(status_code=415, detail="OCR is available only for PDF files")
+    return extraction_result(session, project_id, file_id, method)
+
+
+@router.post("/{project_id}/files/{file_id}/extract", response_model=DocumentExtractionRead)
+def extract_project_document(project_id: UUID, file_id: UUID,
+                             method: Literal["standard", "ocr"] = "standard",
+                             session: Session = Depends(get_db)):
+    require_project(session, project_id)
+    record = get_project_file(session, project_id, file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    if record.file_type not in {"pdf", "txt", "md"}:
+        raise HTTPException(status_code=415, detail="Only PDF, TXT, and MD files are supported")
+    if method == "ocr" and record.file_type != "pdf":
+        raise HTTPException(status_code=415, detail="OCR is available only for PDF files")
+    settings = get_settings()
+    try:
+        path = source_path(record.storage_key, record.file_type, settings)
+        segments = (ocr_pdf(path, settings) if method == "ocr"
+                    else extract_document(path, record.file_type, settings))
+        quality_status, warnings = assess_quality(method, segments)
+        save_extraction(session, project_id, file_id, segments, "extracted",
+                        method=method, quality_status=quality_status, quality_warnings=warnings)
+        session.commit()
+        return extraction_result(session, project_id, file_id, method)
+    except ExtractionError as exc:
+        session.rollback()
+        save_extraction(session, project_id, file_id, None,
+                        "empty" if exc.code == "no_text" else "failed", exc.code,
+                        method=method, quality_status="needs_review")
+        session.commit()
+        raise HTTPException(status_code=404 if exc.code == "source_unavailable" else 422,
                             detail=str(exc)) from exc
