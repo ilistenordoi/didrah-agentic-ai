@@ -73,3 +73,28 @@ class ProjectRead(ProjectSchema):
     status: ProjectStatus
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectFileStatus(StrEnum):
+    UPLOADED = "uploaded"
+    PROCESSING = "processing"
+    PROCESSED = "processed"
+    FAILED = "failed"
+
+
+class ProjectFileType(StrEnum):
+    XLSX = "xlsx"
+    CSV = "csv"
+    PDF = "pdf"
+    TXT = "txt"
+    MD = "md"
+
+
+class ProjectFileRead(ProjectSchema):
+    id: UUID
+    project_id: UUID
+    original_filename: str
+    file_type: ProjectFileType
+    size_bytes: int
+    uploaded_at: datetime
+    status: ProjectFileStatus

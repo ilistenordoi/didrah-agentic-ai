@@ -28,3 +28,11 @@ backend/*.egg-info/
 
 # Temporary frontend API client test compilation
 frontend/.api-test-build/
+
+# Local upload and database data (never commit user files or database contents)
+backend/storage/
+backend/uploads/
+backend/pgdata/
+backend/local-data/
+backend/**/*.dump
+backend/postgres-data/

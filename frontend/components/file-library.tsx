@@ -1,0 +1,118 @@
+'use client';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { formatDate } from '@/lib/projects';
+import { isBackendModeEnabled } from '@/lib/project-api';
+import { projectFileApi, type ProjectFile } from '@/lib/project-file-api';
+import { DidrahApiError } from '@/lib/api-http';
+
+type FileListState =
+  | { status: 'loading' }
+  | { status: 'ready'; files: ProjectFile[] }
+  | { status: 'error'; message: string };
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${new Intl.NumberFormat('fa-IR').format(Math.max(1, Math.round(bytes / 1024)))} کیلوبایت`;
+  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} مگابایت`;
+}
+
+function fileStatusLabel(status: ProjectFile['status']): string {
+  if (status === 'uploaded') return 'بارگذاری‌شده · پردازش‌نشده';
+  if (status === 'processing') return 'در حال پردازش';
+  if (status === 'processed') return 'پردازش‌شده';
+  return 'پردازش ناموفق';
+}
+
+export function FileLibrary({ projectId }: { projectId: string }) {
+  const [listState, setListState] = useState<FileListState>(
+    () => isBackendModeEnabled ? { status: 'loading' } : { status: 'ready', files: [] },
+  );
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [uploadError, setUploadError] = useState('');
+  const [uploadProgress, setUploadProgress] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
+  const uploadLock = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isBackendModeEnabled) return;
+    let active = true;
+    projectFileApi.list(projectId).then(files => {
+      if (active) setListState({ status: 'ready', files });
+    }).catch((error: unknown) => {
+      if (active) setListState({
+        status: 'error',
+        message: error instanceof DidrahApiError
+          ? error.message
+          : 'دریافت فهرست فایل‌ها انجام نشد. دوباره تلاش کنید.',
+      });
+    });
+    return () => { active = false; };
+  }, [projectId, reloadVersion]);
+
+  async function submitUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (uploadLock.current) return;
+    if (!selectedFiles.length) {
+      setUploadError('ابتدا یک یا چند فایل انتخاب کنید.');
+      return;
+    }
+
+    uploadLock.current = true;
+    setIsUploading(true);
+    setUploadError('');
+    let uploadedCount = 0;
+    const failures: string[] = [];
+    for (const [index, file] of selectedFiles.entries()) {
+      setUploadProgress(`در حال بارگذاری ${new Intl.NumberFormat('fa-IR').format(index + 1)} از ${new Intl.NumberFormat('fa-IR').format(selectedFiles.length)}: ${file.name}`);
+      try {
+        await projectFileApi.upload(projectId, file);
+        uploadedCount += 1;
+      } catch (error) {
+        failures.push(error instanceof DidrahApiError ? `${file.name}: ${error.message}` : `${file.name}: بارگذاری انجام نشد.`);
+      }
+    }
+
+    if (uploadedCount > 0) {
+      try {
+        const files = await projectFileApi.list(projectId);
+        setListState({ status: 'ready', files });
+        setSelectedFiles([]);
+        if (fileInput.current) fileInput.current.value = '';
+        setUploadError(failures.join(' '));
+      } catch (error) {
+        setListState({
+          status: 'error',
+          message: error instanceof DidrahApiError ? error.message : 'فهرست فایل‌ها تازه نشد. برای بارگذاری دوباره تلاش کنید.',
+        });
+        setUploadError(failures.join(' '));
+      }
+    } else {
+      setUploadError(failures.join(' ') || 'بارگذاری فایل انجام نشد.');
+    }
+    setUploadProgress('');
+    uploadLock.current = false;
+    setIsUploading(false);
+  }
+
+  if (!isBackendModeEnabled) {
+    return <section className="panel file-library"><div className="section-heading"><div><span className="section-kicker">اسناد پروژه</span><h2>کتابخانه فایل</h2></div></div><div className="data-state"><p>برای بارگذاری و نگهداری فایل‌ها، اتصال backend را در تنظیمات محلی frontend فعال کنید. فایل‌ها در localStorage ذخیره نمی‌شوند.</p></div></section>;
+  }
+
+  return <section className="panel file-library" aria-labelledby="file-library-title">
+    <div className="section-heading"><div><span className="section-kicker">اسناد پروژه</span><h2 id="file-library-title">کتابخانه فایل</h2></div><span className="muted-count">فقط فایل‌های همین پروژه</span></div>
+    <form className="file-upload-form" onSubmit={submitUpload}>
+      <label htmlFor="project-files">انتخاب فایل برای این پروژه</label>
+      <p className="field-hint" id="file-upload-hint">فرمت‌های مجاز: XLSX، CSV، PDF، TXT و MD. سقف پیش‌فرض هر فایل ۱۰ مگابایت است.</p>
+      <input ref={fileInput} id="project-files" type="file" accept=".xlsx,.csv,.pdf,.txt,.md" multiple disabled={isUploading} aria-describedby="file-upload-hint" onChange={event => { setSelectedFiles(Array.from(event.target.files ?? [])); setUploadError(''); }}/>
+      <div className="file-upload-actions"><button className="primary-button" type="submit" disabled={isUploading} aria-busy={isUploading}>{isUploading ? 'در حال بارگذاری…' : 'بارگذاری فایل'}</button>{uploadProgress && <span className="upload-progress" role="status">{uploadProgress}</span>}</div>
+      {uploadError && <p className="form-error" role="alert">{uploadError}</p>}
+    </form>
+    <div className="file-list-region" aria-live="polite">
+      {listState.status === 'loading' && <div className="data-state" role="status">در حال دریافت فایل‌های پروژه…</div>}
+      {listState.status === 'error' && <div className="data-state error-state" role="alert"><strong>فهرست فایل‌ها بارگذاری نشد</strong><p>{listState.message}</p><button className="secondary-button" type="button" onClick={() => { setListState({ status: 'loading' }); setReloadVersion(value => value + 1); }}>تلاش دوباره</button></div>}
+      {listState.status === 'ready' && !listState.files.length && <div className="empty-state file-empty-state"><span className="empty-icon" aria-hidden="true">▧</span><strong>هنوز فایلی برای این پروژه بارگذاری نشده است</strong><p>فایل‌های افزوده‌شده فقط به همین پروژه پیوند داده می‌شوند.</p></div>}
+      {listState.status === 'ready' && listState.files.length > 0 && <div className="file-list">{listState.files.map(file => <div className="file-row" key={file.id}><span className="file-symbol" aria-hidden="true">{file.fileType.toUpperCase()}</span><span className="file-main"><strong>{file.originalFilename}</strong><small>{file.fileType.toUpperCase()} <i>·</i> {formatFileSize(file.sizeBytes)} <i>·</i> {formatDate(file.uploadedAt)}</small></span><span className={`badge file-status file-status-${file.status}`}>{fileStatusLabel(file.status)}</span></div>)}</div>}
+    </div>
+  </section>;
+}

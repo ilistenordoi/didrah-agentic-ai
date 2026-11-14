@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +11,8 @@ class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
     cors_origins: str = "http://localhost:3000"
     api_v1_prefix: str = "/api/v1"
+    file_storage_dir: Path = Path("storage/uploads")
+    max_upload_size_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatDate, projectRepository, strategyName, type Project, statusName } from '@/lib/projects';
-import { isBackendModeEnabled, projectApi, ProjectApiError } from '@/lib/project-api';
+import { DidrahApiError, isBackendModeEnabled, projectApi } from '@/lib/project-api';
 
 type RemoteProjectsState =
   | { status: 'loading' }
@@ -28,7 +28,7 @@ export function ProjectList({ limit }: { limit?: number }) {
     }).catch((error: unknown) => {
       if (active) setRemoteState({
         status: 'error',
-        message: error instanceof ProjectApiError
+        message: error instanceof DidrahApiError
           ? error.message
           : 'دریافت پروژه‌ها انجام نشد. دوباره تلاش کنید.',
       });

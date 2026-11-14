@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createProjectApi, ProjectApiError } from '../.api-test-build/project-api.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { createProjectApi, DidrahApiError } = require('../.api-test-build/project-api.js');
 
 const sampleProject = {
   id: 'f58f0c85-5f1a-48d8-a3c9-a28a4a526eaa',
@@ -55,7 +57,7 @@ test('structured backend errors are exposed as Persian API errors', async () => 
   }, 503));
 
   await assert.rejects(api.list(), error => {
-    assert.ok(error instanceof ProjectApiError);
+    assert.ok(error instanceof DidrahApiError);
     assert.equal(error.status, 503);
     assert.match(error.message, /پایگاه داده/);
     return true;

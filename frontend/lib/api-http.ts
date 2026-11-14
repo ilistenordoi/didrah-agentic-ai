@@ -1,0 +1,74 @@
+export class DidrahApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, status: number, code: string) {
+    super(message);
+    this.name = 'DidrahApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+interface ApiErrorBody {
+  error?: { code?: unknown; message?: unknown };
+}
+
+function errorMessage(code: string, status: number): string {
+  if (code === 'database_unavailable' || status === 503) {
+    return 'پایگاه داده یا سرویس دیدراه در دسترس نیست. اتصال backend را بررسی کنید.';
+  }
+  if (status === 413) return 'اندازه فایل از سقف مجاز سرور بیشتر است.';
+  if (status === 415) return 'این نوع فایل پشتیبانی نمی‌شود.';
+  if (code === 'validation_error' || status === 422) return 'اطلاعات ارسالی معتبر نیست. ورودی را بررسی کنید.';
+  if (status === 400) return 'محتوا یا نام فایل معتبر نیست.';
+  if (code === 'conflict' || status === 409) return 'این تغییر با اطلاعات ذخیره‌شده سازگار نیست.';
+  if (status === 404) return 'مورد موردنظر پیدا نشد.';
+  return `ارتباط با سرویس دیدراه با خطا روبه‌رو شد (کد ${status}).`;
+}
+
+export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch) {
+  const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, '');
+
+  return async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    if (!normalizedBaseUrl) {
+      throw new DidrahApiError('نشانی API دیدراه تنظیم نشده است.', 0, 'configuration_error');
+    }
+
+    const headers = new Headers(init?.headers);
+    headers.set('Accept', 'application/json');
+    if (typeof init?.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    let response: Response;
+    try {
+      response = await fetcher(`${normalizedBaseUrl}/${path}`, {
+        ...init,
+        headers,
+        cache: 'no-store',
+      });
+    } catch {
+      throw new DidrahApiError(
+        'به backend دیدراه وصل نشدیم. از روشن بودن سرویس API و نشانی آن مطمئن شوید.',
+        0,
+        'connection_error',
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      body = undefined;
+    }
+
+    if (!response.ok) {
+      const error = body && typeof body === 'object' ? (body as ApiErrorBody).error : undefined;
+      const code = typeof error?.code === 'string' ? error.code : `http_${response.status}`;
+      throw new DidrahApiError(errorMessage(code, response.status), response.status, code);
+    }
+
+    return body as T;
+  };
+}

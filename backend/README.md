@@ -1,6 +1,6 @@
 # Didrah Backend
 
-A modular-monolith FastAPI API backed by PostgreSQL. The backend is independent of the existing Next.js frontend, which continues to use localStorage.
+A modular-monolith FastAPI API backed by PostgreSQL. The backend is independent of the existing Next.js frontend, which continues to use localStorage in legacy mode.
 
 ## Requirements
 
@@ -16,36 +16,33 @@ From the repository root:
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 [ -f .env ] || cp .env.example .env
 ```
 
-Edit `.env` and set `DATABASE_URL` to the PostgreSQL database you intend to use. The example uses placeholder local development values. Install/configure PostgreSQL separately if needed; do not point migrations at a shared or existing database until you have confirmed the target and its safety.
+Edit `.env` and set `DATABASE_URL` to the PostgreSQL database you intend to use. The example uses placeholder local development values. Set `FILE_STORAGE_DIR` to a local disk directory (default: `storage/uploads`, relative to the backend working directory) and `MAX_UPLOAD_SIZE_BYTES` to the maximum per-file size (default: `10485760`, or 10 MiB). The storage directory is ignored by Git. Do not point migrations at a shared or existing database until you have confirmed the target and its safety.
 
-Once a dedicated database exists and the URL is correct, apply the migration and start the API:
+After confirming a dedicated target database, apply the additive migrations and run the API:
 
 ```sh
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API is available at <http://127.0.0.1:8000>; interactive docs are at `/docs`. CORS allows `http://localhost:3000` by default. Set comma-separated local origins in `CORS_ORIGINS` if needed.
+No migration has to be executed at application startup. The migration adds the `project_files` metadata table and preserves existing project rows.
 
 ## Implemented endpoints
 
 - `GET /api/v1/health`: process health (does not imply database readiness)
-- `POST /api/v1/projects`: create a Brand Strategy draft from `issueDescription`; accepts optional `strategyPath`
-- `GET /api/v1/projects?offset=0&limit=50`: list unassigned projects
-- `GET /api/v1/projects/{id}`: retrieve a project by UUID
-- `PATCH /api/v1/projects/{id}`: update title, issue description, path, and/or status
+- `POST /api/v1/projects`: create a Brand Strategy draft
+- `GET /api/v1/projects`: list unassigned projects
+- `GET /api/v1/projects/{id}`: retrieve a project
+- `PATCH /api/v1/projects/{id}`: update project fields
+- `POST /api/v1/projects/{id}/files`: upload one multipart file
+- `GET /api/v1/projects/{id}/files`: list that project's file metadata
 
-Responses use the frontend's camelCase field names and ISO-8601 timestamps. Errors use an `{ "error": { "code", "message", "details?" } }` envelope. Project queries are scoped to `organization_id IS NULL` until authentication supplies an organization context. The nullable organization key and repository scope are foundations for future isolation, not an authentication boundary.
+Uploads accept `.xlsx`, `.csv`, `.pdf`, `.txt`, and `.md`, enforce a configurable per-file size limit, and validate basic file structure/encoding. Files are stored using generated names; the original filename is metadata only. Bytes are written in bounded chunks to local disk, then metadata is committed. If validation or the metadata commit fails, temporary/final bytes are cleaned up. Files are marked `uploaded`; no spreadsheet parsing, PDF extraction, processing, or analysis occurs. There is no file deletion or download endpoint yet.
 
-## Checks
+Project-scoped routes check the parent project and query file metadata by project ID. With no authentication, project scope is not a complete authorization boundary. Local disk is for this single-machine MVP, not shared or durable production storage. Treat all uploaded contents as untrusted data; the application does not execute them.
 
-```sh
-pytest
-```
-
-No frontend API integration, authentication, AI, file processing, or production deployment configuration is included.
+Backend checks run with `pytest` from `backend/`. Frontend/API startup instructions are in the root README.
