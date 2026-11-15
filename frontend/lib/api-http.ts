@@ -14,7 +14,16 @@ interface ApiErrorBody {
   error?: { code?: unknown; message?: unknown };
 }
 
-function errorMessage(code: string, status: number): string {
+function errorMessage(code: string, status: number, serverMessage?: string): string {
+  if (status === 503 && serverMessage === 'LLM provider is not configured') {
+    return 'ارائه‌دهنده هوش مصنوعی در backend پیکربندی نشده است. تنظیمات سمت سرور را بررسی کنید.';
+  }
+  if (status === 503 && serverMessage === 'LLM provider request failed') {
+    return 'ارتباط با ارائه‌دهنده هوش مصنوعی برقرار نشد. تنظیمات و دسترسی سرویس را بررسی کنید.';
+  }
+  if (status === 502 && serverMessage === 'LLM provider returned an unusable consultation response') {
+    return 'پاسخ مشاوره از نظر ساختار یا ارجاع منابع معتبر نبود. پرسش را کوتاه‌تر کنید یا دوباره تلاش کنید.';
+  }
   if (code === 'database_unavailable' || status === 503) {
     return 'پایگاه داده یا سرویس دیدراه در دسترس نیست. اتصال backend را بررسی کنید.';
   }
@@ -66,7 +75,8 @@ export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch)
     if (!response.ok) {
       const error = body && typeof body === 'object' ? (body as ApiErrorBody).error : undefined;
       const code = typeof error?.code === 'string' ? error.code : `http_${response.status}`;
-      throw new DidrahApiError(errorMessage(code, response.status), response.status, code);
+      const message = typeof error?.message === 'string' ? error.message : undefined;
+      throw new DidrahApiError(errorMessage(code, response.status, message), response.status, code);
     }
 
     return body as T;
