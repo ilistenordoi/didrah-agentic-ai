@@ -55,7 +55,7 @@ npm run build
 
 ## Current limitations
 
-Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. CSV/XLSX structure checks, PDF/TXT/MD standard text extraction, and PDF OCR run only when requested. No spreadsheet row preview, automatic OCR, analysis, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. No AI analysis, orchestration, monitoring, evidence retrieval/RAG, approvals, or reports are implemented.
+Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. CSV/XLSX structure checks, PDF/TXT/MD standard text extraction, and PDF OCR run only when requested. No spreadsheet row preview, automatic OCR, decision persistence, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. An initial backend-only LLM consultation endpoint is available when configured; there is no frontend consultation UI, persisted consultation history, manager decision workflow, orchestration, monitoring, RAG, approvals, or reports.
 
 See [docs/product.md](docs/product.md), [docs/architecture.md](docs/architecture.md), and [docs/roadmap.md](docs/roadmap.md).
 

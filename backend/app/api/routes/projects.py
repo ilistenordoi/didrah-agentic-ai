@@ -6,6 +6,10 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.repositories.projects import create_project, get_project, list_projects, update_project
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.schemas.strategy import StrategyConsultationRead, StrategyConsultationRequest
+from app.services.llm_provider import InvalidProviderResponse, ProviderUnavailable
+from app.services.strategy_consultation import InvalidConsultation, consult
+from app.core.config import get_settings
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -47,3 +51,20 @@ def update_project_endpoint(
 ) -> ProjectRead:
     project = require_project(session, project_id)
     return update_project(session, project, data)
+
+
+@router.post("/{project_id}/strategy/consult", response_model=StrategyConsultationRead)
+def consult_project_strategy(
+    project_id: UUID,
+    data: StrategyConsultationRequest,
+    session: Session = Depends(get_db),
+) -> StrategyConsultationRead:
+    project = require_project(session, project_id)
+    if project.strategy_path != "brand":
+        raise HTTPException(status_code=409, detail="Strategy consultation is currently available for Brand Strategy projects")
+    try:
+        return consult(session, project_id, data.question, get_settings())
+    except ProviderUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (InvalidProviderResponse, InvalidConsultation) as exc:
+        raise HTTPException(status_code=502, detail="LLM provider returned an unusable consultation response") from exc
