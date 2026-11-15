@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.repositories.manager_decisions import create_manager_decision, list_manager_decisions
 from app.repositories.projects import create_project, get_project, list_projects, update_project
+from app.schemas.manager_decision import ManagerDecisionCreate, ManagerDecisionRead
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.strategy import StrategyConsultationRead, StrategyConsultationRequest
 from app.services.llm_provider import InvalidProviderResponse, ProviderUnavailable
@@ -68,3 +70,30 @@ def consult_project_strategy(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (InvalidProviderResponse, InvalidConsultation) as exc:
         raise HTTPException(status_code=502, detail="LLM provider returned an unusable consultation response") from exc
+
+
+@router.post(
+    "/{project_id}/decisions",
+    response_model=ManagerDecisionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_project_decision(
+    project_id: UUID,
+    data: ManagerDecisionCreate,
+    session: Session = Depends(get_db),
+) -> ManagerDecisionRead:
+    project = require_project(session, project_id)
+    if project.strategy_path != "brand":
+        raise HTTPException(status_code=409, detail="Decision capture is currently available for Brand Strategy projects")
+    return create_manager_decision(session, project_id, data)
+
+
+@router.get("/{project_id}/decisions", response_model=list[ManagerDecisionRead])
+def list_project_decisions(
+    project_id: UUID,
+    session: Session = Depends(get_db),
+) -> list[ManagerDecisionRead]:
+    project = require_project(session, project_id)
+    if project.strategy_path != "brand":
+        raise HTTPException(status_code=409, detail="Decision capture is currently available for Brand Strategy projects")
+    return list_manager_decisions(session, project_id)

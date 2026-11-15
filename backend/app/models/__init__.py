@@ -7,3 +7,5 @@ from app.models.dataset import Dataset
 __all__.append('Dataset')
 from app.models.document import DocumentExtraction, SourceSegment
 __all__.extend(["DocumentExtraction", "SourceSegment"])
+from app.models.manager_decision import ManagerDecision
+__all__.append("ManagerDecision")

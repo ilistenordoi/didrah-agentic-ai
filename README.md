@@ -29,7 +29,7 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API listens at <http://127.0.0.1:8000>; docs are at `/docs`. Project files are uploaded with `POST /api/v1/projects/{id}/files` and listed with `GET /api/v1/projects/{id}/files`. Accepted types are XLSX, CSV, PDF, TXT, and MD. Metadata is stored in PostgreSQL; bytes use generated names under `FILE_STORAGE_DIR`. The `0002_create_project_files` migration is additive and must be applied with `alembic upgrade head`. Backend tests run with `pytest` from `backend/`.
+The API listens at <http://127.0.0.1:8000>; docs are at `/docs`. Project files are uploaded with `POST /api/v1/projects/{id}/files` and listed with `GET /api/v1/projects/{id}/files`. Accepted types are XLSX, CSV, PDF, TXT, and MD. Metadata is stored in PostgreSQL; bytes use generated names under `FILE_STORAGE_DIR`. Manager decisions use `POST` and `GET /api/v1/projects/{id}/decisions`; additive revision `0006_manager_decisions` must be applied to the confirmed database before those endpoints can persist records. Backend tests run with `pytest` from `backend/`.
 
 ## Start the frontend
 
@@ -55,7 +55,7 @@ npm run build
 
 ## Current limitations
 
-Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. CSV/XLSX structure checks, PDF/TXT/MD standard text extraction, and PDF OCR run only when requested. No spreadsheet row preview, automatic OCR, decision persistence, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. An initial backend-only LLM consultation endpoint is available when configured; there is no frontend consultation UI, persisted consultation history, manager decision workflow, orchestration, monitoring, RAG, approvals, or reports.
+Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. CSV/XLSX structure checks, PDF/TXT/MD standard text extraction, and PDF OCR run only when requested. No spreadsheet row preview, automatic OCR, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. Backend-only LLM consultation and manager decision create/list endpoints are implemented. Decision persistence requires applying migration `0006_manager_decisions`; frontend consultation and decision UI, persisted consultation history, orchestration, monitoring, RAG, approvals, and reports remain unfinished.
 
 See [docs/product.md](docs/product.md), [docs/architecture.md](docs/architecture.md), and [docs/roadmap.md](docs/roadmap.md).
 
