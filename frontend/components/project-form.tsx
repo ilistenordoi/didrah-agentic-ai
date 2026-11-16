@@ -1,42 +1,77 @@
 'use client';
+
 import { FormEvent, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { projectRepository } from '@/lib/projects';
-import { isBackendModeEnabled, projectApi } from '@/lib/project-api';
+import { projectRepository, type Project } from '@/lib/projects';
+import { DidrahApiError, isBackendModeEnabled, projectApi } from '@/lib/project-api';
 
 export function ProjectForm() {
-  const [issue, setIssue] = useState('');
+  const router = useRouter();
+  const [isOpen, setIsOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const submissionInProgress = useRef(false);
-  const router = useRouter();
+  const [createdProject, setCreatedProject] = useState<Project | null>(null);
+  const submitLock = useRef(false);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submissionInProgress.current) return;
-    if (!issue.trim()) { setError('لطفاً شرح مسئله را وارد کنید.'); return; }
-    submissionInProgress.current = true;
+    if (submitLock.current) return;
+    const cleanTitle = title.trim();
+    const cleanDescription = description.trim();
+    if (!cleanTitle) { setError('نام پروژه را وارد کنید.'); return; }
+    if (!cleanDescription) { setError('شرح مسئله راهبردی را وارد کنید.'); return; }
+
+    submitLock.current = true;
     setIsSubmitting(true);
-    let submissionSucceeded = false;
+    setError('');
     try {
-      const project = isBackendModeEnabled
-        ? await projectApi.create(issue)
-        : projectRepository.create(issue);
-      submissionSucceeded = true;
-      router.push(`/projects/${encodeURIComponent(project.id)}`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'ثبت پروژه انجام نشد.');
-    } finally {
-      if (!submissionSucceeded) {
-        submissionInProgress.current = false;
-        setIsSubmitting(false);
+      if (createdProject && isBackendModeEnabled) {
+        const renamed = await projectApi.update(createdProject.id, { title: cleanTitle });
+        router.push(`/projects/${encodeURIComponent(renamed.id)}`);
+        return;
       }
+      if (!isBackendModeEnabled) {
+        const project = projectRepository.create(cleanDescription, cleanTitle);
+        router.push(`/projects/${encodeURIComponent(project.id)}`);
+        return;
+      }
+      const created = await projectApi.create(cleanDescription);
+      try {
+        const project = created.title === cleanTitle ? created : await projectApi.update(created.id, { title: cleanTitle });
+        router.push(`/projects/${encodeURIComponent(project.id)}`);
+      } catch (reason) {
+        setCreatedProject(created);
+        setError(`پروژه ایجاد شد، اما نام آن به‌روزرسانی نشد. نام خودکار ثبت‌شده: «${created.title}». ${reason instanceof DidrahApiError ? reason.message : 'دوباره تلاش کنید.'}`);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'ایجاد پروژه انجام نشد.');
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
     }
   }
-  return <form onSubmit={submit} className="issue-form" noValidate>
-    <label htmlFor="issue-description">مسئله یا تصمیم راهبردی خود را شرح دهید</label>
-    <p className="field-hint" id="issue-hint">شرح کوتاهی از موقعیت، چالش یا تصمیمی که سازمان با آن روبه‌روست بنویسید.</p>
-    <textarea id="issue-description" value={issue} disabled={isSubmitting} onChange={event => { setIssue(event.target.value); if (error) setError(''); }} aria-describedby={`issue-hint${error ? ' issue-error' : ''}`} aria-invalid={Boolean(error)} placeholder="برای مثال: چگونه می‌توان جایگاه برند را در بازار جدید تقویت کرد؟" rows={5}/>
-    {error && <p className="form-error" id="issue-error" role="alert">{error}</p>}
-    <div className="form-bottom"><span className="path-hint"><span className="mini-dot"/> مسیر پیش‌فرض: استراتژی برند</span><button className="primary-button" type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? 'در حال ثبت…' : 'شروع بررسی'} {!isSubmitting && <span aria-hidden="true">←</span>}</button></div>
-  </form>;
+
+  return <section className="project-create-box" aria-labelledby="new-project-title">
+    <div className="section-heading">
+      <div><span className="section-kicker">فضای کاری</span><h2 id="new-project-title">پروژه جدید</h2></div>
+      <button className="primary-button" type="button" onClick={() => { setIsOpen(value => !value); setError(''); }} aria-expanded={isOpen} aria-controls="project-create-form" disabled={isSubmitting}>
+        {isOpen ? 'بستن فرم' : 'پروژه جدید'}
+      </button>
+    </div>
+    <div id="project-create-form" hidden={!isOpen}>
+    {isOpen && <form className="project-create-form" onSubmit={submit} noValidate>
+      <label htmlFor="project-name">نام پروژه</label>
+      <input id="project-name" value={title} onChange={event => { setTitle(event.target.value); setError(''); }} maxLength={160} placeholder="مثلاً: بازنگری جایگاه برند" disabled={isSubmitting}/>
+      <label htmlFor="project-description">شرح مسئله راهبردی</label>
+      <p className="field-hint">نام پروژه برای شناسایی است؛ شرح زیر مسئله‌ای است که در پرونده پروژه نگهداری می‌شود.</p>
+      <textarea id="project-description" value={description} onChange={event => { setDescription(event.target.value); setError(''); }} maxLength={20000} rows={4} placeholder="زمینه، چالش یا تصمیمی را که نیاز به بررسی دارد توضیح دهید…" disabled={isSubmitting}/>
+      {error && <p role="alert" className="form-error">{error}</p>}
+      {createdProject && <Link className="handoff-link" href={`/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه با نام ثبت‌شده: {createdProject.title}</Link>}
+      <div className="project-create-actions"><span className="path-hint">مسیر پیش‌فرض: استراتژی برند</span><button className="primary-button" type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? 'در حال ایجاد…' : 'ایجاد پروژه'}</button></div>
+    </form>}
+    </div>
+  </section>;
 }

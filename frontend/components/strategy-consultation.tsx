@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDate } from '@/lib/projects';
 import { DidrahApiError, isBackendModeEnabled, projectApiBaseUrl } from '@/lib/project-api';
 import {
@@ -8,6 +8,8 @@ import {
   type ManagerDecision,
   type StrategyConsultation as ConsultationResult,
 } from '@/lib/strategy-api';
+import { clearPendingQuestion, getPendingQuestion, subscribePendingQuestion } from '@/lib/question-handoff';
+import type { WorkspaceStageId } from '@/lib/workspace-navigation';
 
 const strategyApi = createStrategyApi(projectApiBaseUrl);
 type DecisionListState =
@@ -90,8 +92,25 @@ function EvidenceCard({ source }: { source: ConsultationResult['evidence'][numbe
   </article>;
 }
 
-export function StrategyConsultation({ projectId }: { projectId: string }) {
-  const [question, setQuestion] = useState('');
+export function StrategyConsultation({
+  projectId,
+  activeStage,
+  onQuestionInteraction,
+  questionDraft,
+  onQuestionDraftChange,
+}: {
+  projectId: string;
+  activeStage: WorkspaceStageId;
+  onQuestionInteraction: () => void;
+  questionDraft: string | null;
+  onQuestionDraftChange: (question: string) => void;
+}) {
+  const pendingQuestion = useSyncExternalStore(
+    listener => subscribePendingQuestion(projectId, listener),
+    () => getPendingQuestion(projectId),
+    () => '',
+  );
+  const question = questionDraft ?? pendingQuestion;
   const [consultation, setConsultation] = useState<ConsultationResult | null>(null);
   const [consultationError, setConsultationError] = useState('');
   const [isConsulting, setIsConsulting] = useState(false);
@@ -121,6 +140,7 @@ export function StrategyConsultation({ projectId }: { projectId: string }) {
 
   async function submitConsultation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    onQuestionInteraction();
     if (consultLock.current || isConsulting) return;
     if (!question.trim()) {
       setConsultationError('پرسش راهبردی را وارد کنید.');
@@ -139,6 +159,8 @@ export function StrategyConsultation({ projectId }: { projectId: string }) {
     setDecisionSavedNotice('');
     try {
       setConsultation(await strategyApi.consult(projectId, question.trim()));
+      onQuestionDraftChange(question.trim());
+      clearPendingQuestion(projectId);
     } catch (error) {
       setConsultationError(errorText(error, 'مشاوره راهبردی انجام نشد. اتصال backend را بررسی و دوباره تلاش کنید.'));
     } finally {
@@ -187,7 +209,8 @@ export function StrategyConsultation({ projectId }: { projectId: string }) {
     }
   }
 
-  return <section className="panel strategy-consultation" aria-labelledby="strategy-consult-title">
+  return <>
+  <section className="panel strategy-consultation" role="tabpanel" tabIndex={0} id={`workspace-panel-consultation-${projectId}`} aria-labelledby={`workspace-tab-consultation-${projectId}`} hidden={activeStage !== 'consultation'}>
     <div className="section-heading">
       <div><span className="section-kicker">پشتیبانی تصمیم · مسیر MVP</span><h2 id="strategy-consult-title">مشاوره راهبردی برند</h2></div>
       <span className="badge mvp-badge">مشاوره AI</span>
@@ -200,7 +223,7 @@ export function StrategyConsultation({ projectId }: { projectId: string }) {
       <textarea
         id={`strategy-question-${projectId}`}
         value={question}
-        onChange={event => setQuestion(event.target.value)}
+        onChange={event => { onQuestionInteraction(); onQuestionDraftChange(event.target.value); clearPendingQuestion(projectId); }}
         placeholder="مثلاً: برای بهبود اعتماد مشتریان به برند، چه گزینه‌هایی را باید بررسی کنیم؟"
         maxLength={2000}
         rows={4}
@@ -240,32 +263,36 @@ export function StrategyConsultation({ projectId }: { projectId: string }) {
       <ConsultList title="اطلاعات موردنیاز" items={consultation.missingInformation}/>
       <ConsultList title="محدودیت‌ها" items={consultation.limitations}/>
 
-      <form className="manager-decision-form" onSubmit={saveDecision}>
-        <div className="consult-result-title"><span className="section-kicker">تصمیم انسانی</span><h3>تصمیم نهایی مدیر</h3></div>
-        <p className="field-hint">ثبت تصمیم فقط پس از انتخاب شما انجام می‌شود. این کار مشاوره را تأیید یا به منبع تأییدشده تبدیل نمی‌کند.</p>
-        <fieldset>
-          <legend>گزینش مدیر</legend>
-          {consultation.alternatives.map((alternative, index) => <label className="decision-choice" key={`${alternative.title}-${index}`}>
-            <input type="radio" name={`decision-choice-${projectId}`} checked={choice === index} onChange={() => setChoice(index)} disabled={isSaving}/>
-            <span>انتخاب گزینه: <strong>{alternative.title}</strong></span>
-          </label>)}
-          <label className="decision-choice"><input type="radio" name={`decision-choice-${projectId}`} checked={choice === 'custom'} onChange={() => setChoice('custom')} disabled={isSaving}/><span>ثبت تصمیم نوشته‌شده توسط مدیر</span></label>
-          {choice === 'custom' && <textarea aria-label="تصمیم نوشته‌شده توسط مدیر" value={customDecision} onChange={event => setCustomDecision(event.target.value)} maxLength={5000} rows={3} placeholder="تصمیم نهایی خود را بنویسید…" disabled={isSaving}/>}
-        </fieldset>
-        <label htmlFor={`manager-rationale-${projectId}`}>دلیل تصمیم (اختیاری)</label>
-        <textarea id={`manager-rationale-${projectId}`} value={rationale} onChange={event => setRationale(event.target.value)} maxLength={5000} rows={3} placeholder="دلیل یا ملاحظات خود را ثبت کنید…" disabled={isSaving}/>
-        <button className="primary-button" type="submit" disabled={isSaving} aria-busy={isSaving}>{isSaving ? 'در حال ذخیره…' : 'ثبت تصمیم مدیر'}</button>
-        {decisionError && <p className="form-error" role="alert">{decisionError}</p>}
-        {decisionSavedNotice && <p className="consult-saved-notice" role="status">{decisionSavedNotice}</p>}
-      </form>
     </div>}
 
+  </section>
+  <section className="panel manager-decision-area" role="tabpanel" tabIndex={0} id={`workspace-panel-decision-${projectId}`} aria-labelledby={`workspace-tab-decision-${projectId}`} hidden={activeStage !== 'decision'}>
+    <div className="workspace-stage-heading decision-stage-heading"><span className="workspace-stage-number">۰۴</span><div><h2 id={`manager-decision-area-title-${projectId}`}>تصمیم مدیر و تاریخچه</h2><p>پیشنهادها مشورتی هستند؛ ثبت و تأیید تصمیم فقط با اقدام مدیر انجام می‌شود.</p></div></div>
+    {consultation && <form className="manager-decision-form" onSubmit={saveDecision}>
+      <div className="consult-result-title"><span className="section-kicker">تصمیم انسانی</span><h3>ثبت تصمیم نهایی</h3></div>
+      <p className="field-hint">ثبت تصمیم فقط پس از انتخاب شما انجام می‌شود. این کار مشاوره را تأیید یا به منبع تأییدشده تبدیل نمی‌کند.</p>
+      <fieldset>
+        <legend>گزینش مدیر</legend>
+        {consultation.alternatives.map((alternative, index) => <label className="decision-choice" key={`${alternative.title}-${index}`}>
+          <input type="radio" name={`decision-choice-${projectId}`} checked={choice === index} onChange={() => setChoice(index)} disabled={isSaving}/>
+          <span>انتخاب گزینه: <strong>{alternative.title}</strong></span>
+        </label>)}
+        <label className="decision-choice"><input type="radio" name={`decision-choice-${projectId}`} checked={choice === 'custom'} onChange={() => setChoice('custom')} disabled={isSaving}/><span>ثبت تصمیم نوشته‌شده توسط مدیر</span></label>
+        {choice === 'custom' && <textarea aria-label="تصمیم نوشته‌شده توسط مدیر" value={customDecision} onChange={event => setCustomDecision(event.target.value)} maxLength={5000} rows={3} placeholder="تصمیم نهایی خود را بنویسید…" disabled={isSaving}/>}
+      </fieldset>
+      <label htmlFor={`manager-rationale-${projectId}`}>دلیل تصمیم (اختیاری)</label>
+      <textarea id={`manager-rationale-${projectId}`} value={rationale} onChange={event => setRationale(event.target.value)} maxLength={5000} rows={3} placeholder="دلیل یا ملاحظات خود را ثبت کنید…" disabled={isSaving}/>
+      <button className="primary-button" type="submit" disabled={isSaving} aria-busy={isSaving}>{isSaving ? 'در حال ذخیره…' : 'ثبت تصمیم مدیر'}</button>
+      {decisionError && <p className="form-error" role="alert">{decisionError}</p>}
+      {decisionSavedNotice && <p className="consult-saved-notice" role="status">{decisionSavedNotice}</p>}
+    </form>}
     <section className="saved-decisions" aria-labelledby={`saved-decisions-title-${projectId}`}>
       <div className="consult-result-title"><span className="section-kicker">ثبت‌شده در backend</span><h3 id={`saved-decisions-title-${projectId}`}>تصمیم‌های مدیر</h3></div>
       {decisionList.status === 'loading' && <p role="status" className="data-state">در حال دریافت تصمیم‌های ثبت‌شده…</p>}
       {decisionList.status === 'error' && <div className="data-state error-state" role="alert"><p>{decisionList.message}</p><button className="secondary-button" type="button" onClick={() => { setDecisionList({ status: 'loading' }); setDecisionReload(value => value + 1); }}>تلاش دوباره</button></div>}
-      {decisionList.status === 'ready' && decisionList.decisions.length === 0 && <p className="consult-empty-evidence">هنوز تصمیمی برای این پروژه ثبت نشده است.</p>}
-      {decisionList.status === 'ready' && decisionList.decisions.length > 0 && <ul className="saved-decision-list">
+      {!isBackendModeEnabled && <p className="consult-empty-evidence">نمایش و ثبت تاریخچه تصمیم‌ها به اتصال backend نیاز دارد.</p>}
+      {isBackendModeEnabled && decisionList.status === 'ready' && decisionList.decisions.length === 0 && <p className="consult-empty-evidence">هنوز تصمیمی برای این پروژه ثبت نشده است.</p>}
+      {isBackendModeEnabled && decisionList.status === 'ready' && decisionList.decisions.length > 0 && <ul className="saved-decision-list">
         {decisionList.decisions.map(decision => <li key={decision.id}>
           <div className="saved-decision-heading"><strong>{decision.selectedAlternative ?? 'تصمیم مدیر'}</strong><time dateTime={decision.createdAt}>{formatDate(decision.createdAt)}</time></div>
           {decision.managerDecision && <p dir="auto">{decision.managerDecision}</p>}
@@ -274,7 +301,8 @@ export function StrategyConsultation({ projectId }: { projectId: string }) {
         </li>)}
       </ul>}
     </section>
-  </section>;
+  </section>
+  </>;
 }
 
 function ConsultList({ title, items }: { title: string; items: string[] }) {

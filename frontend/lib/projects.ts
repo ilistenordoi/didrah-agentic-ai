@@ -98,13 +98,13 @@ export const projectRepository = {
   get(id: string): Project | undefined {
     return getProjectsSnapshot().find(project => project.id === id);
   },
-  create(issueDescription: string): Project {
+  create(issueDescription: string, projectTitle?: string): Project {
     if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در مرورگر در دسترس است.');
     const clean = issueDescription.trim();
     if (!clean) throw new Error('شرح مسئله نمی‌تواند خالی باشد.');
     const now = new Date().toISOString();
     const words = clean.replace(/\s+/g, ' ').split(' ');
-    const title = words.slice(0, 8).join(' ') + (words.length > 8 ? '…' : '');
+    const title = projectTitle?.trim() || words.slice(0, 8).join(' ') + (words.length > 8 ? '…' : '');
     const project: Project = {
       id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       title, issueDescription: clean, strategyPath: 'brand', status: 'draft', createdAt: now, updatedAt: now,
@@ -117,6 +117,20 @@ export const projectRepository = {
     }
     window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
     return project;
+  },
+  update(id: string, changes: Pick<Partial<Project>, 'title' | 'issueDescription'>): Project {
+    if (typeof window === 'undefined') throw new Error('به‌روزرسانی فقط در مرورگر در دسترس است.');
+    const projects = getProjectsSnapshot();
+    const existing = projects.find(project => project.id === id);
+    if (!existing) throw new Error('پروژه در این مرورگر پیدا نشد.');
+    const updated = { ...existing, ...changes, updatedAt: new Date().toISOString() };
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(projects.map(project => project.id === id ? updated : project)));
+    } catch {
+      throw new Error('به‌روزرسانی پروژه ذخیره نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.');
+    }
+    window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
+    return updated;
   },
 };
 

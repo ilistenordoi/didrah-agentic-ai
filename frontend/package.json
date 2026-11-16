@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:api": "tsc lib/project-api.ts lib/project-file-api.ts lib/evidence-api.ts lib/strategy-api.ts --target ES2022 --module commonjs --moduleResolution node --outDir .api-test-build --lib ES2022,DOM --skipLibCheck --types node && printf '{\"type\":\"commonjs\"}\\n' > .api-test-build/package.json && node --test lib/project-api.test.mjs lib/project-file-api.test.mjs lib/evidence-api.test.mjs lib/strategy-api.test.mjs"
+    "test:api": "tsc lib/project-api.ts lib/project-file-api.ts lib/evidence-api.ts lib/strategy-api.ts lib/question-handoff.ts lib/workspace-navigation.ts lib/project-issue.ts lib/file-expansion.ts --target ES2022 --module commonjs --moduleResolution node --outDir .api-test-build --lib ES2022,DOM --skipLibCheck --types node && printf '{\"type\":\"commonjs\"}\\n' > .api-test-build/package.json && node --test lib/project-api.test.mjs lib/project-file-api.test.mjs lib/evidence-api.test.mjs lib/strategy-api.test.mjs lib/question-handoff.test.mjs lib/workspace-ux.test.mjs"
   },
   "dependencies": {
     "next": "^16.0.0",

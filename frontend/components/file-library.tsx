@@ -6,6 +6,7 @@ import { projectFileApi, type ProjectFile, type DatasetSummary } from '@/lib/pro
 import { DidrahApiError } from '@/lib/api-http';
 import { DocumentExtractionPanel } from '@/components/document-extraction';
 import { EvidenceSearch } from '@/components/evidence-search';
+import { toggleFileExpansion } from '@/lib/file-expansion';
 
 type FileListState =
   | { status: 'loading' }
@@ -40,7 +41,7 @@ export function FileLibrary({ projectId }: { projectId: string }) {
   const uploadLock = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [summaries, setSummaries] = useState<Record<string, DatasetSummary[]>>({});
-  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [expandedFileIds, setExpandedFileIds] = useState<string[]>([]);
   const [processingFile, setProcessingFile] = useState<string | null>(null);
   const [processingError, setProcessingError] = useState('');
 
@@ -53,7 +54,6 @@ export function FileLibrary({ projectId }: { projectId: string }) {
         ? await projectFileApi.process(projectId, file.id)
         : await projectFileApi.datasets(projectId, file.id);
       setSummaries(current => ({ ...current, [file.id]: datasets }));
-      setActiveFile(file.id);
       if (process) setListState({ status: 'ready', files: await projectFileApi.list(projectId) });
     } catch (error) {
       setProcessingError(error instanceof DidrahApiError ? error.message : 'بررسی ساختار داده انجام نشد. دوباره تلاش کنید.');
@@ -145,7 +145,37 @@ export function FileLibrary({ projectId }: { projectId: string }) {
       {listState.status === 'error' && <div className="data-state error-state" role="alert"><strong>فهرست فایل‌ها بارگذاری نشد</strong><p>{listState.message}</p><button className="secondary-button" type="button" onClick={() => { setListState({ status: 'loading' }); setReloadVersion(value => value + 1); }}>تلاش دوباره</button></div>}
       {listState.status === 'ready' && !listState.files.length && <div className="empty-state file-empty-state"><span className="empty-icon" aria-hidden="true">▧</span><strong>هنوز فایلی برای این پروژه بارگذاری نشده است</strong><p>فایل‌های افزوده‌شده فقط به همین پروژه پیوند داده می‌شوند.</p></div>}
       {processingError && <p className="form-error" role="alert">{processingError}</p>}
-      {listState.status === 'ready' && listState.files.length > 0 && <div className="file-list">{listState.files.map(file => <div key={file.id}><div className="file-row"><span className="file-symbol" aria-hidden="true">{file.fileType.toUpperCase()}</span><span className="file-main"><strong>{file.originalFilename}</strong><small>{file.fileType.toUpperCase()} <i>·</i> {formatFileSize(file.sizeBytes)} <i>·</i> {formatDate(file.uploadedAt)}</small></span><span className={`badge file-status file-status-${file.status}`}>{processingFile === file.id ? 'در حال بررسی…' : fileStatusLabel(file.status)}</span>{['csv','xlsx'].includes(file.fileType) && <span className="file-actions"><button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, true)}>بررسی ساختار داده</button>{file.status === 'processed' && <button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, false)}>نمایش خلاصه</button>}</span>}</div>{['pdf', 'txt', 'md'].includes(file.fileType) && <DocumentExtractionPanel projectId={projectId} fileId={file.id} fileType={file.fileType} />}{activeFile === file.id && summaries[file.id] && <div className="dataset-summaries">{summaries[file.id].map(dataset => <details key={dataset.id} open={summaries[file.id].length === 1}><summary>{dataset.sheetName ?? 'داده CSV'} · {dataset.rowCount} ردیف · {dataset.columnCount} ستون</summary><p>{dataset.nullCount} مقدار خالی · {dataset.duplicateRowCount} ردیف تکراری</p><ul>{dataset.columns.map(column => <li key={column.sourceColumnIndex}>{column.sourceColumnIndex}. {column.name} — {column.dataType} · {column.nullCount} خالی</li>)}</ul>{[...dataset.observations, ...dataset.concerns].map((item, index) => <p className="dataset-warning" key={index}>{issueLabel(item.code)}{'column' in item ? ` · ستون ${item.column}` : ''}{'row' in item ? ` · ردیف ${item.row}` : ''}</p>)}</details>)}</div>}</div>)}</div>}
+      {listState.status === 'ready' && listState.files.length > 0 && <div className="file-list">{listState.files.map(file => <details
+        className="file-entry"
+        key={file.id}
+        open={expandedFileIds.includes(file.id)}
+        onToggle={event => setExpandedFileIds(current => {
+          const isOpen = event.currentTarget.open;
+          return current.includes(file.id) === isOpen ? current : toggleFileExpansion(current, file.id);
+        })}
+      >
+        <summary className="file-row">
+          <span className="file-symbol" aria-hidden="true">{file.fileType.toUpperCase()}</span>
+          <span className="file-main"><strong dir="auto" title={file.originalFilename}>{file.originalFilename}</strong><small>{file.fileType.toUpperCase()} <i>·</i> {formatFileSize(file.sizeBytes)}</small></span>
+          <span className={`badge file-status file-status-${file.status}`}>{processingFile === file.id ? 'در حال بررسی…' : fileStatusLabel(file.status)}</span>
+          <span className="file-expand-label">{expandedFileIds.includes(file.id) ? 'بستن جزئیات' : 'جزئیات فایل'}</span>
+        </summary>
+        <div className="file-details">
+          <p className="file-full-name" dir="auto"><strong>نام کامل فایل:</strong> {file.originalFilename}</p>
+          <p className="file-detail-meta">تاریخ بارگذاری: {formatDate(file.uploadedAt)} <span aria-hidden="true">·</span> حجم: {formatFileSize(file.sizeBytes)} <span aria-hidden="true">·</span> نوع: {file.fileType.toUpperCase()}</p>
+          {['csv','xlsx'].includes(file.fileType) && <div className="file-actions">
+            <button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, true)}>{file.status === 'processed' ? 'بررسی مجدد ساختار داده' : 'بررسی ساختار داده'}</button>
+            {file.status === 'processed' && <button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, false)}>نمایش خلاصه ساختار</button>}
+          </div>}
+          {['pdf', 'txt', 'md'].includes(file.fileType) && <DocumentExtractionPanel projectId={projectId} fileId={file.id} fileType={file.fileType} />}
+          {summaries[file.id] && <div className="dataset-summaries">{summaries[file.id].map(dataset => <details key={dataset.id}>
+            <summary>{dataset.sheetName ?? 'داده CSV'} · {dataset.rowCount} ردیف · {dataset.columnCount} ستون</summary>
+            <p>{dataset.nullCount} مقدار خالی · {dataset.duplicateRowCount} ردیف تکراری</p>
+            <ul>{dataset.columns.map(column => <li key={column.sourceColumnIndex}>{column.sourceColumnIndex}. {column.name} — {column.dataType} · {column.nullCount} خالی</li>)}</ul>
+            {[...dataset.observations, ...dataset.concerns].map((item, index) => <p className="dataset-warning" key={index}>{issueLabel(item.code)}{'column' in item ? ` · ستون ${item.column}` : ''}{'row' in item ? ` · ردیف ${item.row}` : ''}</p>)}
+          </details>)}</div>}
+        </div>
+      </details>)}</div>}
     </div>
   </section>;
 }

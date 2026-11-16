@@ -21,7 +21,9 @@ function MethodPanel({ projectId, fileId, method, fileType }: { projectId: strin
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
-  const action = method === 'ocr' ? 'استخراج با OCR' : fileType === 'pdf' ? 'استخراج متن PDF' : 'استخراج متن';
+  const action = result?.status === 'extracted'
+    ? method === 'ocr' ? 'اجرای مجدد OCR' : fileType === 'pdf' ? 'استخراج مجدد متن PDF' : 'استخراج مجدد متن'
+    : method === 'ocr' ? 'استخراج با OCR' : fileType === 'pdf' ? 'استخراج متن PDF' : 'استخراج متن';
 
   useEffect(() => {
     let active = true;
@@ -53,7 +55,7 @@ function MethodPanel({ projectId, fileId, method, fileType }: { projectId: strin
     <strong>{method === 'ocr' ? 'OCR فارسی و انگلیسی' : fileType === 'pdf' ? 'متن PDF' : 'متن سند'}</strong>
     <p>{loading ? 'در حال دریافت وضعیت…' : result?.status === 'extracted' ? `متن استخراج شد · ${result.segmentCount} بخش` :
       result?.status === 'empty' ? 'متن پیدا نشد' : result?.status === 'failed' ? 'استخراج ناموفق' : 'هنوز استخراج نشده'}</p>
-    {result?.status === 'extracted' && <p className="dataset-warning">{result.qualityStatus === 'needs_review' ? 'نیازمند بازبینی' : 'تأییدنشده'} · متن به‌عنوان شاهد معتبر تأیید نشده است.</p>}
+    {result?.status === 'extracted' && <p className="dataset-warning">کیفیت: {result.qualityStatus === 'needs_review' ? 'نیازمند بازبینی' : 'تأییدنشده'}</p>}
     {result?.qualityWarnings.includes('suspect_characters') && <p className="dataset-warning">نشانه‌های خرابی نویسه در متن دیده شد.</p>}
     {result?.qualityWarnings.includes('ocr_requires_review') && <p className="dataset-warning">OCR ممکن است واژه‌ها یا ترتیب جدول را اشتباه بخواند.</p>}
     {result?.errorCode && !error && <p className="form-error">{errorLabel(result.errorCode)}</p>}
@@ -71,7 +73,7 @@ function MethodPanel({ projectId, fileId, method, fileType }: { projectId: strin
 
 export function DocumentExtractionPanel({ projectId, fileId, fileType }: { projectId: string; fileId: string; fileType: ProjectFileType }) {
   return <div className="document-extraction">
-    <p>خروجی‌ها برای مقایسه‌اند و هنوز به‌عنوان شواهد تأیید نشده‌اند.</p>
+    <p className="extraction-caveat">متن استخراج‌شده هنوز بازبینی یا با هوش مصنوعی تحلیل نشده و به‌عنوان شاهد تأییدشده محسوب نمی‌شود.</p>
     <div className="document-methods">
       <MethodPanel projectId={projectId} fileId={fileId} method="standard" fileType={fileType} />
       {fileType === 'pdf' && <MethodPanel projectId={projectId} fileId={fileId} method="ocr" fileType={fileType} />}

@@ -51,6 +51,20 @@ test('list and get use the corresponding backend endpoints', async () => {
   ]);
 });
 
+test('project rename uses the existing project-scoped PATCH contract', async () => {
+  let call;
+  const renamed = { ...sampleProject, title: 'نام روشن پروژه' };
+  const api = createProjectApi('http://localhost:8000/api/v1', async (url, init) => {
+    call = { url, init };
+    return jsonResponse(renamed);
+  });
+  const project = await api.update(sampleProject.id, { title: 'نام روشن پروژه' });
+  assert.equal(call.url, `http://localhost:8000/api/v1/projects/${sampleProject.id}`);
+  assert.equal(call.init.method, 'PATCH');
+  assert.deepEqual(JSON.parse(call.init.body), { title: 'نام روشن پروژه' });
+  assert.equal(project.title, renamed.title);
+});
+
 test('structured backend errors are exposed as Persian API errors', async () => {
   const api = createProjectApi('http://localhost:8000/api/v1', async () => jsonResponse({
     error: { code: 'database_unavailable', message: 'Database operation failed' },
