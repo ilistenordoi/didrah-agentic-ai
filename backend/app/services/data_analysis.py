@@ -202,6 +202,35 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def inspect_distinct_column_values(file: ProjectFile, dataset: Dataset, settings: Settings,
+                                   column_name: str, maximum: int = 500) -> tuple[list[str], bool]:
+    """Inspect bounded, distinct source values for planner validation only."""
+    try:
+        path = original_path(file.storage_key, file.file_type, settings)
+    except ProcessingError as exc:
+        raise AnalysisError(exc.code, str(exc)) from exc
+    frame = _load_frame(path, file, dataset, settings)
+    index = _column_index(dataset, column_name)
+    metadata = next(column for column in dataset.columns if int(column["sourceColumnIndex"]) == index + 1)
+    _validate_observed_type(frame.iloc[:, index], metadata.get("dataType", "unknown"), column_name)
+    distinct: list[str] = []
+    seen: set[str] = set()
+    for value in frame.iloc[:, index]:
+        if _is_missing(value):
+            continue
+        normalized = _json_value(value)
+        if isinstance(normalized, float) and normalized.is_integer():
+            normalized = int(normalized)
+        text = str(normalized)
+        if text in seen:
+            continue
+        seen.add(text)
+        if len(distinct) == maximum:
+            return distinct, True
+        distinct.append(text)
+    return distinct, False
+
+
 def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
                     request: AnalysisRequest) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return calculation and provenance; source bytes remain untouched."""
