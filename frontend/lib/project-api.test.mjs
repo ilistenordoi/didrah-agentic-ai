@@ -87,3 +87,19 @@ test('connection and malformed response failures do not fall back to local stora
   const malformedApi = createProjectApi('http://localhost:8000/api/v1', async () => jsonResponse({ items: [] }));
   await assert.rejects(malformedApi.list(), error => error.code === 'invalid_response');
 });
+
+test('a stalled project-list request aborts and reports an actionable timeout', async () => {
+  let requestSignal;
+  const api = createProjectApi('http://localhost:8000/api/v1', (_url, init) => {
+    requestSignal = init.signal;
+    return new Promise(() => {});
+  }, 10);
+
+  await assert.rejects(api.list(), error => {
+    assert.ok(error instanceof DidrahApiError);
+    assert.equal(error.code, 'request_timeout');
+    assert.match(error.message, /زمان مناسب نرسید/);
+    return true;
+  });
+  assert.equal(requestSignal.aborted, true);
+});

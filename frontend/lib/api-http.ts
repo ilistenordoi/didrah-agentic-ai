@@ -39,7 +39,7 @@ function errorMessage(code: string, status: number, serverMessage?: string): str
 export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch) {
   const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, '');
 
-  return async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return async function request<T>(path: string, init?: RequestInit, timeoutMs = 0): Promise<T> {
     if (!normalizedBaseUrl) {
       throw new DidrahApiError('نشانی API دیدراه تنظیم نشده است.', 0, 'configuration_error');
     }
@@ -50,35 +50,65 @@ export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch)
       headers.set('Content-Type', 'application/json');
     }
 
-    let response: Response;
+    const controller = timeoutMs > 0 ? new AbortController() : undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const callerSignal = init?.signal;
+    const abortFromCaller = () => controller?.abort(callerSignal?.reason);
+    if (controller && callerSignal) {
+      if (callerSignal.aborted) abortFromCaller();
+      else callerSignal.addEventListener('abort', abortFromCaller, { once: true });
+    }
+    const operation = async (): Promise<T> => {
+      let response: Response;
+      try {
+        response = await fetcher(`${normalizedBaseUrl}/${path}`, {
+          ...init,
+          headers,
+          ...(controller ? { signal: controller.signal } : {}),
+          cache: 'no-store',
+        });
+      } catch {
+        throw new DidrahApiError(
+          'به backend دیدراه وصل نشدیم. از روشن بودن سرویس API و نشانی آن مطمئن شوید.',
+          0,
+          'connection_error',
+        );
+      }
+
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        body = undefined;
+      }
+
+      if (!response.ok) {
+        const error = body && typeof body === 'object' ? (body as ApiErrorBody).error : undefined;
+        const code = typeof error?.code === 'string' ? error.code : `http_${response.status}`;
+        const message = typeof error?.message === 'string' ? error.message : undefined;
+        throw new DidrahApiError(errorMessage(code, response.status, message), response.status, code);
+      }
+
+      return body as T;
+    };
+
+    if (!timeoutMs || !controller) return operation();
+
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+        reject(new DidrahApiError(
+          'پاسخ فهرست پروژه‌ها در زمان مناسب نرسید. اتصال backend را بررسی و دوباره تلاش کنید.',
+          0,
+          'request_timeout',
+        ));
+      }, timeoutMs);
+    });
     try {
-      response = await fetcher(`${normalizedBaseUrl}/${path}`, {
-        ...init,
-        headers,
-        cache: 'no-store',
-      });
-    } catch {
-      throw new DidrahApiError(
-        'به backend دیدراه وصل نشدیم. از روشن بودن سرویس API و نشانی آن مطمئن شوید.',
-        0,
-        'connection_error',
-      );
+      return await Promise.race([operation(), timeout]);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      callerSignal?.removeEventListener('abort', abortFromCaller);
     }
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = undefined;
-    }
-
-    if (!response.ok) {
-      const error = body && typeof body === 'object' ? (body as ApiErrorBody).error : undefined;
-      const code = typeof error?.code === 'string' ? error.code : `http_${response.status}`;
-      const message = typeof error?.message === 'string' ? error.message : undefined;
-      throw new DidrahApiError(errorMessage(code, response.status, message), response.status, code);
-    }
-
-    return body as T;
   };
 }

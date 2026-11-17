@@ -8,6 +8,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.routes import projects
+from app.core.config import Settings
 from app.db import get_db
 from app.main import app
 from app.schemas.strategy import StrategicAlternative, StrategyConsultationModelOutput
@@ -49,6 +50,25 @@ def valid_output(source_id=SEGMENT_ID):
         "missing_information": ["Survey sample and date."],
         "limitations": ["Lexical retrieval may miss related sources."],
     })
+
+
+def valid_persian_output(source_id=None):
+    source_ids = [] if source_id is None else [source_id]
+    return json.dumps({
+        "strategic_assessment": "بر اساس اطلاعات ارائه‌شده، این ارزیابی مقدماتی است و به‌تنهایی علت مسئله را تأیید نمی‌کند.",
+        "evidence_source_ids": source_ids,
+        "inferences": ["یکی از علت‌های ممکن می‌تواند تغییر در تجربهٔ مشتری باشد؛ برای تأیید آن دادهٔ بیشتری لازم است."],
+        "alternatives": [{
+            "title": "بررسی تجربهٔ مشتری",
+            "description": "بازخورد مشتریان را در نقاط تماس مختلف گردآوری و مقایسه کنید.",
+            "rationale": "این اقدام یک فرضیه را می‌سنجد و علت را از پیش قطعی فرض نمی‌کند.",
+            "cited_source_ids": source_ids,
+            "risks": ["این بررسی به‌تنهایی رابطهٔ علّی را ثابت نمی‌کند."],
+        }],
+        "assumptions": ["شرح مسئله در پرسش، اطلاعات ارائه‌شده از سوی مدیر است و مستقلاً تأیید نشده است."],
+        "missing_information": ["اطلاعات روند و روش گردآوری بازخورد مشتریان در دسترس نیست."],
+        "limitations": ["شواهد پروژه برای ارزیابی این فرضیه ارائه نشده است."],
+    }, ensure_ascii=False)
 
 
 async def request(project_id=PROJECT_ID, payload=None):
@@ -117,6 +137,71 @@ def test_prompt_json_shape_matches_validation_schema(monkeypatch, setup_route):
     assert isinstance(captured["required_schema"]["evidence_source_ids"], list)
     assert "Do not generate evidence statements or quotations." in captured["system"]
     assert set(captured["required_schema"]["alternatives"][0]) == set(StrategicAlternative.model_fields)
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_language"),
+    [
+        ("برای بهبود Brand چه کنیم؟", "Persian"),
+        ("What strategy should we use to improve اعتماد مشتری به برند in our brand?", "English"),
+    ],
+)
+def test_prompt_selects_dominant_question_language_and_covers_all_text_fields(
+    monkeypatch, setup_route, question, expected_language
+):
+    captured = {}
+
+    def provider(messages, settings):
+        captured["system"] = messages[0]["content"]
+        return valid_persian_output() if expected_language == "Persian" else valid_output()
+
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: candidate_sources())
+    monkeypatch.setattr(strategy, "complete_json", provider)
+    response = asyncio.run(request(payload={"question": question}))
+    assert response.status_code == 200
+    assert f"primarily {expected_language}" in captured["system"]
+    for field in (
+        "strategic_assessment", "inferences", "alternative titles/descriptions/rationales/risks",
+        "assumptions", "missing_information", "limitations",
+    ):
+        assert field in captured["system"]
+    assert "Keep JSON keys, source IDs, filenames, and proper nouns unchanged" in captured["system"]
+
+
+def test_persian_question_rejects_predominantly_english_output_without_retry(monkeypatch, caplog, setup_route):
+    calls = []
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: candidate_sources())
+    monkeypatch.setattr(strategy, "complete_json", lambda *a, **k: calls.append(1) or valid_output())
+    response = asyncio.run(request(payload={"question": "چطور اعتماد مشتریان به برند را بهبود دهیم؟"}))
+    assert response.status_code == 502
+    assert "category=response_language_mismatch" in caplog.text
+    assert len(calls) == 1
+
+
+def test_persian_no_evidence_consultation_is_explicitly_limited(monkeypatch, setup_route):
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: {"documents": [], "structured_data": []})
+    monkeypatch.setattr(strategy, "complete_json", lambda *a, **k: valid_persian_output())
+    response = asyncio.run(request(payload={"question": "چطور اعتماد مشتریان به برند را بهبود دهیم؟"}))
+    assert response.status_code == 200
+    assert response.json()["evidence"] == []
+    assert any("هیچ شاهدی از پروژه انتخاب نشد" in item for item in response.json()["limitations"])
+
+
+def test_consultation_prompt_requires_cautious_causal_and_percentage_language(monkeypatch, setup_route):
+    captured = {}
+
+    def provider(messages, settings):
+        captured["system"] = messages[0]["content"]
+        return valid_output()
+
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: candidate_sources())
+    monkeypatch.setattr(strategy, "complete_json", provider)
+    assert asyncio.run(request()).status_code == 200
+    prompt = captured["system"]
+    assert "Do not state that a factor caused an outcome unless the supplied evidence establishes causality" in prompt
+    assert "present possible drivers as hypotheses" in prompt
+    assert "percentage-point change" in prompt and "relative percentage change" in prompt
+    assert "manager-provided inputs" in prompt and "dataset-verified result" in prompt
 
 
 def test_retrieved_document_instructions_remain_untrusted_prompt_data(monkeypatch, setup_route):
@@ -282,7 +367,8 @@ def test_invalid_provider_content_returns_safe_502(monkeypatch, setup_route):
 
 def test_missing_provider_configuration_fails_without_network_call():
     with pytest.raises(ProviderUnavailable, match="not configured"):
-        complete_json([], SimpleNamespace(llm_api_key=None, llm_model=None))
+        complete_json([], Settings(_env_file=None, database_url="postgresql+psycopg://unused",
+                                   llm_provider="openrouter", llm_api_key=None, llm_model=None))
 
 
 def test_search_receives_requested_project_scope(monkeypatch, setup_route):

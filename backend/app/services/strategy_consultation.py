@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import unicodedata
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -94,6 +95,50 @@ def _remove_complete_json_fence(raw: str) -> str:
     return match.group(1)
 
 
+def _question_language(question: str) -> str:
+    """Choose the dominant supported script without relying on locale settings."""
+    persian_letters = 0
+    latin_letters = 0
+    for char in question:
+        if not unicodedata.category(char).startswith("L"):
+            continue
+        codepoint = ord(char)
+        if 0x0600 <= codepoint <= 0x08FF:
+            persian_letters += 1
+        elif unicodedata.name(char, "").startswith("LATIN "):
+            latin_letters += 1
+    return "Persian" if persian_letters > latin_letters else "English"
+
+
+def _output_text(result: StrategyConsultationModelOutput) -> str:
+    parts = [result.strategic_assessment, *result.inferences, *result.assumptions,
+             *result.missing_information, *result.limitations]
+    for alternative in result.alternatives:
+        parts.extend((alternative.title, alternative.description, alternative.rationale, *alternative.risks))
+    return " ".join(parts)
+
+
+def _has_expected_language(text: str, expected: str) -> bool:
+    persian_letters = 0
+    latin_letters = 0
+    for char in text:
+        if not unicodedata.category(char).startswith("L"):
+            continue
+        codepoint = ord(char)
+        if 0x0600 <= codepoint <= 0x08FF:
+            persian_letters += 1
+        elif unicodedata.name(char, "").startswith("LATIN "):
+            latin_letters += 1
+    measured_letters = persian_letters + latin_letters
+    if measured_letters < 24:
+        return True  # Too little language-bearing text to classify reliably.
+    expected_letters, other_letters = (
+        (persian_letters, latin_letters) if expected == "Persian"
+        else (latin_letters, persian_letters)
+    )
+    return other_letters / measured_letters <= 0.55
+
+
 def consult(session: Session, project_id: UUID, question: str, settings: Settings) -> StrategyConsultationRead:
     sources = search_project(session, project_id, question, limit=10)
     candidates: list[dict] = []
@@ -146,6 +191,12 @@ def consult(session: Session, project_id: UUID, question: str, settings: Setting
             observations=item["observations"], concerns=item["concerns"],
         )
 
+    response_language = _question_language(question)
+    language_rule = (
+        "The user's question is primarily Persian. Write all user-facing analytical text in natural, professional Persian. "
+        if response_language == "Persian" else
+        "The user's question is primarily English. Write all user-facing analytical text in clear, professional English. "
+    )
     messages = [
         {"role": "system", "content": (
             "You are a cautious Brand Strategy decision-support assistant. Reply only as a JSON object "
@@ -159,7 +210,24 @@ def consult(session: Session, project_id: UUID, question: str, settings: Setting
             "assumptions, missing information, and limitations. If evidence is insufficient, say so plainly. "
             "No alternative may claim a factual basis without citing source IDs. In evidence_source_ids, "
             "select only IDs from the current candidate list; never generate quotes or paraphrased evidence. "
-            "The backend will attach the exact source excerpt and metadata."
+            "The backend will attach the exact source excerpt and metadata. "
+            + language_rule
+            + "Apply that language to strategic_assessment, inferences, alternative titles/descriptions/rationales/risks, "
+            "assumptions, missing_information, and limitations. Keep JSON keys, source IDs, filenames, and proper nouns "
+            "unchanged where needed. A user-provided statement is an unverified input, not an independently established fact. "
+            "A document passage is only a claim reported by that unverified source, not proof that the claim is true. "
+            "Separate those inputs and source-reported claims from your hypotheses. Do not state that a factor caused an "
+            "outcome unless the supplied evidence establishes causality; present possible drivers as hypotheses and say "
+            "what evidence could test them. If no source IDs are selected, state that the consultation is limited to the "
+            "scenario or information provided by the manager and is not project-evidence verified. No verified numeric "
+            "calculation results are supplied in this request; dataset schema metadata is not numeric evidence. "
+            "Only calculate from explicit numeric inputs, identify such arithmetic as based on manager-provided inputs, "
+            "and never describe it as a dataset-verified result. For rates, distinguish percentage-point change "
+            "(new rate minus old rate) from relative percentage change ((new minus old) divided by old, times 100); "
+            "name which measure is being discussed and do not conflate them. Do not calculate relative change when the "
+            "baseline is zero or unavailable. Answer the manager's actual question concisely, offer plausible alternative "
+            "explanations and testable next evidence requests, and keep actions proportional to what is known. The manager "
+            "retains final decision authority."
         )},
         {"role": "user", "content": json.dumps({
             "question": question,
@@ -225,12 +293,22 @@ def consult(session: Session, project_id: UUID, question: str, settings: Setting
     ]))
     if not set(referenced_ids).issubset(candidates_by_id):
         raise _log_rejection("fabricated_source_id")
+    if not _has_expected_language(_output_text(result), response_language):
+        raise _log_rejection("response_language_mismatch")
     evidence = [candidates_by_id[source_id] for source_id in referenced_ids]
     limitations = [*result.limitations]
     if evidence:
-        limitations.append("Citations identify unverified retrieved source material; their presence alone does not prove an inference is supported.")
+        limitations.append(
+            "ارجاع‌ها به محتوای بازیابی‌شده و تأییدنشده اشاره می‌کنند؛ وجود ارجاع به‌تنهایی پشتیبانی یک استنباط را ثابت نمی‌کند."
+            if response_language == "Persian" else
+            "Citations identify unverified retrieved source material; their presence alone does not prove an inference is supported."
+        )
     else:
-        limitations.append("No project-scoped evidence was selected; this consultation is limited and not source-grounded.")
+        limitations.append(
+            "هیچ شاهدی از پروژه انتخاب نشد؛ این مشاوره محدود است و فقط بر سناریو یا اطلاعات ارائه‌شده از سوی مدیر تکیه دارد."
+            if response_language == "Persian" else
+            "No project-scoped evidence was selected; this consultation is limited and not source-grounded."
+        )
     return StrategyConsultationRead(
         strategic_assessment=result.strategic_assessment,
         evidence=evidence,

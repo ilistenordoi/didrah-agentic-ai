@@ -25,7 +25,7 @@ function isProject(value: unknown): value is Project {
     typeof project.updatedAt === 'string';
 }
 
-export function createProjectApi(baseUrl: string, fetcher: typeof fetch = fetch) {
+export function createProjectApi(baseUrl: string, fetcher: typeof fetch = fetch, listTimeoutMs = 15_000) {
   const request = createApiRequest(baseUrl, fetcher);
 
   function readProject(value: unknown): Project {
@@ -37,7 +37,7 @@ export function createProjectApi(baseUrl: string, fetcher: typeof fetch = fetch)
 
   return {
     async list(): Promise<Project[]> {
-      const body = await request<unknown>('projects');
+      const body = await request<unknown>('projects', undefined, listTimeoutMs);
       if (!Array.isArray(body)) {
         throw new DidrahApiError('پاسخ backend برای فهرست پروژه‌ها معتبر نیست.', 502, 'invalid_response');
       }

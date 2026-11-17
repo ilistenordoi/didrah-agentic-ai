@@ -4,10 +4,11 @@ import ssl
 
 import httpx
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
-from app.services.llm_provider import InvalidProviderResponse, ProviderUnavailable, complete_json
+from app.schemas.strategy import StrategyConsultationModelOutput
+from app.services.llm_provider import APINEX_BASE_URL, InvalidProviderResponse, ProviderUnavailable, complete_json
 
 
 def make_settings() -> Settings:
@@ -110,6 +111,112 @@ def test_http_provider_error_is_logged_safely_and_payload_is_unchanged(
     assert "sk-or-v1-test-secret" not in caplog.text
     assert "Authorization" not in caplog.text
     assert "openrouter.ai" not in caplog.text
+
+
+def test_openrouter_remains_the_default_provider():
+    settings = make_settings()
+    assert settings.llm_provider == "openrouter"
+
+
+def _apinex_settings(*, api_key="sk-apx-test-secret", model="free/deepseek-v4.1-flash") -> Settings:
+    return Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://unused",
+        llm_api_key=SecretStr("sk-or-v1-openrouter-secret"),
+        llm_model="openrouter/free",
+        llm_base_url="https://openrouter.ai/api/v1",
+        llm_provider="apinex",
+        apinex_api_key=SecretStr(api_key) if api_key else None,
+        apinex_model=model,
+    )
+
+
+def test_apinex_selection_uses_isolated_key_fixed_base_and_configured_model(monkeypatch):
+    content = '{"ok": true}'
+    client = FakeClient(response=FakeResponse(200, json.dumps({
+        "choices": [{"message": {"content": content}}],
+    }).encode()))
+    install_fake_client(monkeypatch, client)
+
+    assert complete_json([], _apinex_settings(model="free/gemini-3.8-flash")) == content
+    assert client.request["url"] == f"{APINEX_BASE_URL}/chat/completions"
+    assert client.request["headers"]["Authorization"] == "Bearer sk-apx-test-secret"
+    payload = json.loads(client.request["content"])
+    assert payload["model"] == "free/gemini-3.8-flash"
+    assert payload["response_format"] == {"type": "json_object"}
+
+
+def test_missing_apinex_key_does_not_fall_back_to_openrouter(monkeypatch):
+    def unexpected_client(**kwargs):
+        pytest.fail("no provider request should be made without the selected provider key")
+
+    monkeypatch.setattr("app.services.llm_provider.httpx.Client", unexpected_client)
+    with pytest.raises(ProviderUnavailable, match="LLM provider is not configured"):
+        complete_json([], _apinex_settings(api_key=""))
+
+
+def test_invalid_provider_selection_is_rejected_by_settings():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, database_url="postgresql+psycopg://unused", llm_provider="unknown")
+
+
+def test_apinex_rate_limit_is_safely_classified_without_openrouter_fallback(monkeypatch, caplog):
+    error_body = json.dumps({"error": {
+        "code": "rate_limit", "type": "rate_limit_error",
+        "message": "private synthetic detail; APINEX credential sk-apx-test-secret",
+    }}).encode()
+    client = FakeClient(response=FakeResponse(429, error_body))
+    install_fake_client(monkeypatch, client)
+
+    with pytest.raises(ProviderUnavailable, match="LLM provider request failed"):
+        complete_json([], _apinex_settings())
+
+    assert client.request["url"] == f"{APINEX_BASE_URL}/chat/completions"
+    assert json.loads(client.request["content"])["model"] == "free/deepseek-v4.1-flash"
+    assert "status=429" in caplog.text
+    assert "diagnostic=provider rate or quota limit reached" in caplog.text
+    assert "sk-apx-test-secret" not in caplog.text
+    assert "private synthetic detail" not in caplog.text
+    assert "openrouter.ai" not in caplog.text
+
+
+def test_apinex_timeout_returns_safely_without_retry_or_fallback(monkeypatch, caplog):
+    client = FakeClient(transport_error=httpx.ReadTimeout("private timeout detail"))
+    install_fake_client(monkeypatch, client)
+    with pytest.raises(ProviderUnavailable, match="LLM provider request failed"):
+        complete_json([], _apinex_settings())
+    assert client.request["url"] == f"{APINEX_BASE_URL}/chat/completions"
+    assert "phase=read_timeout" in caplog.text
+    assert "private timeout detail" not in caplog.text
+    assert "openrouter.ai" not in caplog.text
+
+
+def test_apinex_json_response_validates_against_didrah_consultation_schema(monkeypatch):
+    generated = {
+        "strategic_assessment": "داده ساختگی یک مشاهده محدود را نشان می‌دهد.",
+        "evidence_source_ids": ["synthetic-source-1"],
+        "inferences": ["برای بررسی بیشتر، علت‌ها باید آزموده شوند."],
+        "alternatives": [{
+            "title": "بررسی بیشتر",
+            "description": "داده بیشتری گردآوری شود.",
+            "rationale": "سناریوی آزمون شواهد کافی برای نتیجه قطعی ندارد.",
+            "cited_source_ids": ["synthetic-source-1"],
+            "risks": ["زمان‌بر بودن بررسی"],
+        }],
+        "assumptions": ["مثال صرفاً ساختگی است."],
+        "missing_information": ["داده واقعی در دسترس نیست."],
+        "limitations": ["این خروجی نتیجه راهبردی قطعی نیست."],
+    }
+    client = FakeClient(response=FakeResponse(200, json.dumps({
+        "choices": [{"message": {"content": json.dumps(generated, ensure_ascii=False)}}],
+    }, ensure_ascii=False).encode()))
+    install_fake_client(monkeypatch, client)
+
+    raw = complete_json([], _apinex_settings())
+    validated = StrategyConsultationModelOutput.model_validate(json.loads(raw))
+    assert validated.evidence_source_ids == ["synthetic-source-1"]
+    assert validated.alternatives[0].cited_source_ids == ["synthetic-source-1"]
+    assert json.loads(client.request["content"])["response_format"] == {"type": "json_object"}
 
 
 @pytest.mark.parametrize(

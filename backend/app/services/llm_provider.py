@@ -10,6 +10,7 @@ import httpx
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+APINEX_BASE_URL = "https://api.apinex.bond/v1"
 
 
 class ProviderUnavailable(Exception):
@@ -62,7 +63,7 @@ def _diagnostic_message(status: int, upstream_message: str) -> str:
     return "provider request was rejected"
 
 
-def _log_http_error(status: int, response_body: bytes, settings: Settings) -> None:
+def _log_http_error(status: int, response_body: bytes, api_key: str | None) -> None:
     try:
         body = json.loads(response_body)
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -70,9 +71,8 @@ def _log_http_error(status: int, response_body: bytes, settings: Settings) -> No
     detail = body.get("error", {}) if isinstance(body, dict) else {}
     if not isinstance(detail, dict):
         detail = {}
-    secret = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-    code = _safe_identifier(detail.get("code"), secret)
-    category = _safe_identifier(detail.get("type") or detail.get("category"), secret)
+    code = _safe_identifier(detail.get("code"), api_key)
+    category = _safe_identifier(detail.get("type") or detail.get("category"), api_key)
     upstream_message = detail.get("message", "")
     summary = _diagnostic_message(status, upstream_message if isinstance(upstream_message, str) else "")
     # Deliberately omit URL, headers, request body, and raw upstream message.
@@ -196,18 +196,29 @@ def _extract_text_content(body: object) -> str:
 
 
 def complete_json(messages: list[dict[str, str]], settings: Settings) -> str:
-    if not settings.llm_api_key or not settings.llm_model:
+    if settings.llm_provider == "openrouter":
+        api_key = settings.llm_api_key
+        model = settings.llm_model
+        base_url = settings.llm_base_url
+    elif settings.llm_provider == "apinex":
+        api_key = settings.apinex_api_key
+        model = settings.apinex_model
+        base_url = APINEX_BASE_URL
+    else:  # Defensive guard if Settings is constructed outside Pydantic validation.
+        raise ProviderUnavailable("Selected LLM provider is invalid")
+
+    if not api_key or not model or not model.strip():
         raise ProviderUnavailable("LLM provider is not configured")
 
-    url = f"{settings.llm_base_url.rstrip('/')}/chat/completions"
+    url = f"{base_url.rstrip('/')}/chat/completions"
     payload = json.dumps({
-        "model": settings.llm_model,
+        "model": model,
         "messages": messages,
         "temperature": 0.1,
         "response_format": {"type": "json_object"},
     }).encode("utf-8")
     headers = {
-        "Authorization": f"Bearer {settings.llm_api_key.get_secret_value()}",
+        "Authorization": f"Bearer {api_key.get_secret_value()}",
         "Content-Type": "application/json",
     }
     try:
@@ -216,7 +227,7 @@ def complete_json(messages: list[dict[str, str]], settings: Settings) -> str:
         with httpx.Client(timeout=settings.llm_timeout_seconds, trust_env=True) as client:
             with client.stream("POST", url, content=payload, headers=headers) as response:
                 if not 200 <= response.status_code < 300:
-                    _log_http_error(response.status_code, _read_limited(response, 64_000), settings)
+                    _log_http_error(response.status_code, _read_limited(response, 64_000), api_key.get_secret_value())
                     raise ProviderUnavailable("LLM provider request failed")
                 response_bytes = _read_limited(response, 1_000_000)
             if len(response_bytes) > 1_000_000:
