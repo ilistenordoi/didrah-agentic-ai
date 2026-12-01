@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ProjectList } from '@/components/project-list';
 import { formatDate, projectRepository, type Project } from '@/lib/projects';
 import { DidrahApiError, isBackendModeEnabled, projectApi, projectApiBaseUrl } from '@/lib/project-api';
 import { createStrategyApi, type ManagerDecision } from '@/lib/strategy-api';
 import { setPendingQuestion } from '@/lib/question-handoff';
+import { DashboardBusinessOverview } from '@/components/dashboard-business-overview';
 
 const strategyApi = createStrategyApi(projectApiBaseUrl);
 
@@ -16,6 +17,19 @@ type DecisionsState = { status: 'loading' } | { status: 'ready'; items: { projec
 
 function apiMessage(error: unknown): string {
   return error instanceof DidrahApiError ? error.message : 'دریافت اطلاعات انجام نشد. دوباره تلاش کنید.';
+}
+
+function MetricIcon({ kind }: { kind: 'projects' | 'active' | 'decisions' }) {
+  const shapes = {
+    projects: <><path d="M4 7.5h6l2 2h8v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z"/><path d="M4 7.5V6a1.5 1.5 0 0 1 1.5-1.5h4l2 2H18A1.5 1.5 0 0 1 19.5 8"/></>,
+    active: <><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></>,
+    decisions: <><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-3-6.5 3V6A1.5 1.5 0 0 1 7 4.5Z"/><path d="m9 10 2 2 4-4"/></>,
+  };
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{shapes[kind]}</svg>;
+}
+
+function formatCount(value: number): string {
+  return new Intl.NumberFormat('fa-IR').format(value);
 }
 
 export function ManagementDashboard() {
@@ -29,6 +43,7 @@ export function ManagementDashboard() {
   const [error, setError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [createdProject, setCreatedProject] = useState<Project | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
   const createLock = useRef(false);
 
   useEffect(() => {
@@ -49,15 +64,13 @@ export function ManagementDashboard() {
     if (!isBackendModeEnabled || projectsState.status !== 'ready') return;
     let active = true;
     const brandProjects = projectsState.projects.filter(project => project.strategyPath === 'brand').slice(0, 10);
-    Promise.all(brandProjects.map(async project => ({
-      project,
-      decisions: await strategyApi.listDecisions(project.id),
-    }))).then(groups => {
-      if (!active) return;
-      const items = groups.flatMap(group => group.decisions.map(decision => ({ project: group.project, decision })));
-      items.sort((a, b) => b.decision.createdAt.localeCompare(a.decision.createdAt));
-      setDecisionsState({ status: 'ready', items: items.slice(0, 5) });
-    }).catch(() => { if (active) setDecisionsState({ status: 'error' }); });
+    Promise.all(brandProjects.map(async project => ({ project, decisions: await strategyApi.listDecisions(project.id) })))
+      .then(groups => {
+        if (!active) return;
+        const items = groups.flatMap(group => group.decisions.map(decision => ({ project: group.project, decision })));
+        items.sort((a, b) => b.decision.createdAt.localeCompare(a.decision.createdAt));
+        setDecisionsState({ status: 'ready', items: items.slice(0, 5) });
+      }).catch(() => { if (active) setDecisionsState({ status: 'error' }); });
     return () => { active = false; };
   }, [projectsState, reloadVersion]);
 
@@ -65,6 +78,12 @@ export function ManagementDashboard() {
     ? projectsState.status === 'ready' ? projectsState.projects : []
     : localProjects;
   const brandProjects = projects.filter(project => project.strategyPath === 'brand');
+  const activeProjects = projects.filter(project => project.status !== 'completed');
+  const hasProjects = projects.length > 0;
+  const decisions = decisionsState.status === 'ready' ? decisionsState.items : [];
+  const projectMetric = projectsState.status === 'loading' ? '…' : projectsState.status === 'error' ? '—' : formatCount(projects.length);
+  const activeMetric = projectsState.status === 'loading' ? '…' : projectsState.status === 'error' ? '—' : formatCount(activeProjects.length);
+  const decisionMetric = !isBackendModeEnabled ? 'ناموجود' : decisionsState.status === 'loading' ? '…' : decisionsState.status === 'error' ? '—' : formatCount(decisions.length);
 
   function validQuestion(): string | null {
     const clean = question.trim();
@@ -94,9 +113,7 @@ export function ManagementDashboard() {
     setIsCreating(true);
     setCreatedProject(null);
     try {
-      const project = isBackendModeEnabled
-        ? await projectApi.create(clean)
-        : projectRepository.create(clean);
+      const project = isBackendModeEnabled ? await projectApi.create(clean) : projectRepository.create(clean);
       if (!setPendingQuestion(project.id, clean)) {
         setCreatedProject(project);
         setError('پروژه ساخته شد، اما پرسش برای انتقال موقت ذخیره نشد. می‌توانید پروژه را باز و پرسش را در بخش مشاوره وارد کنید.');
@@ -111,26 +128,57 @@ export function ManagementDashboard() {
     }
   }
 
-  return <>
-    <section className="management-hero">
-      <div className="eyebrow"><span className="eyebrow-line"/> پنل مدیریت راهبردی</div>
-      <h1>از مسئله تا تصمیم، در یک فضای کاری روشن</h1>
-      <p className="lead">مسئله را صورت‌بندی کنید، شواهد پروژه را بررسی کنید و تصمیم نهایی را خودتان ثبت کنید.</p>
+  function retryDashboardData() {
+    setProjectsState({ status: 'loading' });
+    setDecisionsState({ status: 'loading' });
+    setReloadVersion(value => value + 1);
+  }
+
+  return <div className="dashboard-page">
+    <section className="dashboard-hero" aria-labelledby="dashboard-title">
+      <div className="dashboard-hero-copy">
+        <span className="dashboard-kicker"><i aria-hidden="true"/> فضای تصمیم‌سازی استراتژیک</span>
+        <h1 id="dashboard-title">تصمیم روشن، با تکیه بر شواهد</h1>
+        <p>پرسش را تعریف کنید، داده‌های پروژه را بررسی کنید و گزینه‌ها را بسنجید. انتخاب نهایی همیشه با مدیر است.</p>
+        <div className="dashboard-hero-actions">
+          <a className="hero-primary-action" href="#question-start">شروع یک بررسی <span aria-hidden="true">←</span></a>
+          <Link className="hero-secondary-action" href="/projects">رفتن به پروژه‌ها <span aria-hidden="true">↗</span></Link>
+        </div>
+        <div className="hero-trust-note"><span aria-hidden="true">✓</span> تحلیل‌ها مشورتی‌اند؛ تصمیم نهایی را شما ثبت می‌کنید.</div>
+      </div>
+      <div className="hero-visual" aria-hidden="true">
+        <div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-orbit orbit-three"/>
+        <div className="hero-core"><span>د</span><i/></div>
+        <span className="hero-node node-one"/><span className="hero-node node-two"/><span className="hero-node node-three"/>
+      </div>
+      <div className="hero-footer"><span>تمرکز نسخه فعلی</span><strong>استراتژی برند</strong><span className="hero-footer-divider"/><span>۵ مسیر راهبردی</span><small>۱ مسیر فعال · ۴ مسیر دمو</small></div>
     </section>
 
-    <div className="management-grid">
-      <section className="panel question-start" aria-labelledby="question-start-title">
-        <div className="section-heading"><div><span className="section-kicker">شروع بررسی</span><h2 id="question-start-title">چه مسئله‌ای می‌خواهید بررسی کنید؟</h2></div><span className="question-mark" aria-hidden="true">؟</span></div>
-        <form onSubmit={continueWithExisting}>
+    <div className="dashboard-section-heading">
+      <div><span className="dashboard-kicker">تصویر واقعی فضای کاری</span><h2>وضعیت پروژه‌ها و تصمیم‌ها</h2></div>
+      <button className="dashboard-refresh" type="button" onClick={retryDashboardData} disabled={!isBackendModeEnabled} aria-label="به‌روزرسانی اطلاعات داشبورد" title={isBackendModeEnabled ? 'به‌روزرسانی اطلاعات' : 'در حالت محلی داده مدیریتی backend در دسترس نیست'}>↻</button>
+    </div>
+    <section className="dashboard-metrics" aria-label="خلاصه وضعیت واقعی">
+      <article className="metric-card"><span className="metric-icon"><MetricIcon kind="projects"/></span><div><span>کل پروژه‌ها</span><strong dir="auto">{projectMetric}</strong><small>{projectsState.status === 'error' ? 'دریافت پروژه‌ها ناموفق بود' : isBackendModeEnabled ? 'بر اساس پروژه‌های ثبت‌شده در backend' : 'پروژه‌های ذخیره‌شده در این مرورگر'}</small></div><span className="metric-index">۰۱</span></article>
+      <article className="metric-card"><span className="metric-icon metric-icon-blue"><MetricIcon kind="active"/></span><div><span>پروژه‌های باز</span><strong dir="auto">{activeMetric}</strong><small>پیش‌نویس و در حال بررسی</small></div><span className="metric-index">۰۲</span></article>
+      <article className="metric-card"><span className="metric-icon metric-icon-ice"><MetricIcon kind="decisions"/></span><div><span>تصمیم‌های اخیر</span><strong dir="auto">{decisionMetric}</strong><small>{!isBackendModeEnabled ? 'تاریخچه تصمیم در حالت محلی در دسترس نیست' : decisionsState.status === 'error' ? 'دریافت تاریخچه ناموفق بود' : 'تصمیم‌های دریافت‌شده از پروژه‌های برند'}</small></div><span className="metric-index">۰۳</span></article>
+    </section>
+
+    <DashboardBusinessOverview demoMode={demoMode} onDemoModeChange={setDemoMode}/>
+
+    <div className="dashboard-main-grid">
+      <section className="dashboard-card question-card" id="question-start" aria-labelledby="question-start-title">
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">ورود به گردش کار</span><h2 id="question-start-title">چه مسئله‌ای می‌خواهید بررسی کنید؟</h2><p>پرسش را به یک پروژه برند وصل کنید یا پروژه تازه‌ای با همین پرسش بسازید.</p></div><span className="question-card-icon" aria-hidden="true">؟</span></div>
+        <form className="dashboard-question-form" onSubmit={continueWithExisting}>
           <label htmlFor="management-question">پرسش راهبردی</label>
-          <textarea id="management-question" value={question} onChange={event => { setQuestion(event.target.value); setError(''); setCreatedProject(null); }} maxLength={2000} rows={4} placeholder="پرسش یا تصمیمی را که نیاز به بررسی دارد بنویسید…" aria-describedby="management-question-hint" aria-invalid={Boolean(error)} />
-          <p className="field-hint" id="management-question-hint">می‌توانید پرسش را به یک پروژه استراتژی برند ببرید یا با آن پروژه تازه‌ای بسازید.</p>
-          <label htmlFor="existing-brand-project">پروژه استراتژی برند</label>
+          <textarea id="management-question" name="strategic-question" autoComplete="off" spellCheck value={question} onChange={event => { setQuestion(event.target.value); setError(''); setCreatedProject(null); }} maxLength={2000} rows={3} placeholder="برای نمونه: چه چیزی بر وفاداری مشتریان اثر می‌گذارد؟…" aria-describedby="management-question-hint" aria-invalid={Boolean(error)} />
+          <p className="field-hint" id="management-question-hint">پرسش فقط برای انتقال به فضای پروژه استفاده می‌شود؛ هیچ تحلیل یا داده‌ای از پیش ساخته نشده است.</p>
+          <div className="project-select-label"><label htmlFor="existing-brand-project">پروژه استراتژی برند</label><Link href="/projects">مدیریت پروژه‌ها <span aria-hidden="true">←</span></Link></div>
           {isBackendModeEnabled && projectsState.status === 'loading'
             ? <p className="data-state" role="status">در حال دریافت پروژه‌ها…</p>
             : projectsState.status === 'error' && isBackendModeEnabled
-              ? <div className="data-state error-state" role="alert"><p>{projectsState.message}</p><button className="secondary-button" type="button" onClick={() => { setProjectsState({ status: 'loading' }); setReloadVersion(value => value + 1); }}>تلاش دوباره</button></div>
-              : <select id="existing-brand-project" value={selectedProjectId} onChange={event => setSelectedProjectId(event.target.value)} disabled={brandProjects.length === 0}>
+              ? <div className="data-state error-state" role="alert"><p>{projectsState.message}</p><button className="secondary-button" type="button" onClick={retryDashboardData}>تلاش دوباره</button></div>
+              : <select id="existing-brand-project" name="project" value={selectedProjectId} onChange={event => setSelectedProjectId(event.target.value)} disabled={brandProjects.length === 0}>
                 <option value="">{brandProjects.length ? 'انتخاب پروژه موجود…' : 'پروژه استراتژی برند موجود نیست'}</option>
                 {brandProjects.map(project => <option value={project.id} key={project.id}>{project.title}</option>)}
               </select>}
@@ -143,19 +191,33 @@ export function ManagementDashboard() {
         </form>
       </section>
 
-      <section className="panel recent-panel" aria-labelledby="recent-projects-title">
-        <div className="section-heading"><div><span className="section-kicker">فضای کاری</span><h2 id="recent-projects-title">پروژه‌های اخیر</h2></div><Link href="/projects" className="text-link">همه پروژه‌ها <span aria-hidden="true">←</span></Link></div>
-        <ProjectList limit={5}/>
+      {!hasProjects && projectsState.status !== 'loading' && <section className="dashboard-card workflow-card" aria-labelledby="workflow-title">
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">از پرسش تا تصمیم</span><h2 id="workflow-title">مسیر بررسی در دیدراه</h2></div><span className="workflow-label">نسخه MVP</span></div>
+        <ol className="workflow-list">
+          <li><span className="workflow-step-number">۱</span><span><strong>تعریف مسئله</strong><small>پرسش راهبردی در پروژه برند</small></span><span className="workflow-step-state current">شروع</span></li>
+          <li><span className="workflow-step-number">۲</span><span><strong>داده و شواهد</strong><small>فایل‌های پروژه و منابع مرتبط</small></span><span className="workflow-step-state">پروژه‌ای</span></li>
+          <li><span className="workflow-step-number">۳</span><span><strong>مشاوره و تحلیل</strong><small>ارزیابی، نقد و گزینه‌های راهبردی</small></span><span className="workflow-step-state">مشورتی</span></li>
+          <li><span className="workflow-step-number">۴</span><span><strong>تصمیم مدیر</strong><small>انتخاب و ثبت توسط مدیر</small></span><span className="workflow-step-state">با شما</span></li>
+        </ol>
+        <p className="workflow-note"><span aria-hidden="true">i</span> این مسیر در هر پروژه اجرا می‌شود؛ گزارش سراسری سازمانی هنوز ارائه نمی‌شود.</p>
+      </section>}
+    </div>
+
+    <div className="dashboard-lower-grid">
+      <section className="dashboard-card dashboard-projects" aria-labelledby="recent-projects-title">
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">{hasProjects ? 'ادامه کار' : 'شروع کار'}</span><h2 id="recent-projects-title">پروژه‌های اخیر</h2></div><Link href="/projects" className="dashboard-text-link">{hasProjects ? 'مدیریت پروژه‌ها' : 'همه پروژه‌ها'} <span aria-hidden="true">←</span></Link></div>
+        <ProjectList limit={4}/>
+      </section>
+
+      <section className="dashboard-card dashboard-decisions" id="recent-decisions" aria-labelledby="dashboard-decisions-title">
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">اختیار با مدیر</span><h2 id="dashboard-decisions-title">تصمیم‌های ثبت‌شده</h2></div><span className="real-data-badge">داده واقعی</span></div>
+        {!isBackendModeEnabled && <p className="dashboard-empty"><strong>تاریخچه در این حالت در دسترس نیست</strong><span>تصمیم‌ها از backend خوانده می‌شوند؛ پروژه‌های محلی این مرورگر به آن متصل نیستند.</span></p>}
+        {isBackendModeEnabled && decisionsState.status === 'loading' && <p className="data-state" role="status">در حال دریافت تصمیم‌های ثبت‌شده…</p>}
+        {isBackendModeEnabled && decisionsState.status === 'error' && <div className="data-state error-state" role="alert"><p>تاریخچه تصمیم‌ها بارگذاری نشد.</p><button className="secondary-button" type="button" onClick={retryDashboardData}>تلاش دوباره</button></div>}
+        {isBackendModeEnabled && decisionsState.status === 'ready' && decisions.length === 0 && <p className="dashboard-empty"><strong>هنوز تصمیمی ثبت نشده است</strong><span>پس از یک مشاوره کامل، مدیر می‌تواند تصمیم خود را در پروژه ثبت کند.</span></p>}
+        {isBackendModeEnabled && decisionsState.status === 'ready' && decisions.length > 0 && <ul className="dashboard-decision-list">{decisions.map(({ project, decision }) => <li key={decision.id}><Link href={`/projects/${encodeURIComponent(project.id)}`}><span className="decision-list-icon" aria-hidden="true"><MetricIcon kind="decisions"/></span><span className="decision-list-copy"><strong>{decision.selectedAlternative ?? decision.managerDecision ?? 'تصمیم مدیر'}</strong><small>{project.title}{decision.consultationQuestion ? ` · ${decision.consultationQuestion}` : ''}</small></span><time dateTime={decision.createdAt}>{formatDate(decision.createdAt)}</time></Link></li>)}</ul>}
       </section>
     </div>
 
-    <section className="panel dashboard-decisions" aria-labelledby="dashboard-decisions-title">
-      <div className="section-heading"><div><span className="section-kicker">از ۱۰ پروژه استراتژی برند اخیر</span><h2 id="dashboard-decisions-title">تصمیم‌های ثبت‌شده مدیر</h2></div><span className="badge neutral-badge">اطلاعات واقعی پروژه‌ها</span></div>
-      {!isBackendModeEnabled && <p className="honest-empty">تاریخچه تصمیم‌ها از backend دریافت می‌شود؛ در حالت localStorage فقط پروژه‌های این مرورگر در دسترس هستند.</p>}
-      {isBackendModeEnabled && decisionsState.status === 'loading' && <p className="data-state" role="status">در حال دریافت تصمیم‌های پروژه‌های برند…</p>}
-      {isBackendModeEnabled && decisionsState.status === 'error' && <div className="data-state error-state" role="alert"><p>تاریخچه تصمیم‌ها بارگذاری نشد.</p><button className="secondary-button" type="button" onClick={() => { setDecisionsState({ status: 'loading' }); setProjectsState({ status: 'loading' }); setReloadVersion(value => value + 1); }}>تلاش دوباره</button></div>}
-      {isBackendModeEnabled && decisionsState.status === 'ready' && decisionsState.items.length === 0 && <p className="honest-empty">در پروژه‌های استراتژی برند اخیر هنوز تصمیمی ثبت نشده است.</p>}
-      {isBackendModeEnabled && decisionsState.status === 'ready' && decisionsState.items.length > 0 && <ul className="dashboard-decision-list">{decisionsState.items.map(({ project, decision }) => <li key={decision.id}><Link href={`/projects/${encodeURIComponent(project.id)}`}><span><strong>{decision.selectedAlternative ?? decision.managerDecision ?? 'تصمیم مدیر'}</strong><small>{project.title} · {decision.consultationQuestion ?? 'بدون پرسش مرتبط'}</small></span><time dateTime={decision.createdAt}>{formatDate(decision.createdAt)}</time></Link></li>)}</ul>}
-    </section>
-  </>;
+  </div>;
 }

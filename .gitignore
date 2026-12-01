@@ -36,3 +36,8 @@ backend/pgdata/
 backend/local-data/
 backend/**/*.dump
 backend/postgres-data/
+
+# Local IRANSans vendor distributions and optional runtime webfonts
+/IRANSans/
+/IRANSans Family Typeface/
+/frontend/app/fonts/IRANSans*
