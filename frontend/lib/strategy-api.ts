@@ -5,6 +5,7 @@ export interface ConsultationAlternative {
   description: string;
   rationale: string;
   citedSourceIds: string[];
+  citedCalculationIds: string[];
   risks: string[];
 }
 
@@ -34,13 +35,44 @@ export interface ConsultationEvidence {
 }
 
 export interface StrategyConsultation {
-  strategicAssessment: string;
+  strategicAssessment: string | null;
+  evidenceAssessment: string | null;
   evidence: ConsultationEvidence[];
+  contradictions: { description: string; sourceIds: string[]; calculationIds: string[] }[];
   inferences: string[];
   alternatives: ConsultationAlternative[];
   assumptions: string[];
   missingInformation: string[];
   limitations: string[];
+  completenessStatus: 'complete' | 'partial';
+  omittedFields: string[];
+  calculationEvidence: CalculationEvidence | null;
+  calculationStatus: 'executed' | 'needs_clarification' | 'unsupported' | 'calculation_failed';
+  calculationNotes: string[];
+}
+
+export interface CalculationRequest {
+  question: string;
+  fileId?: string;
+  valueColumn?: string;
+  groupByColumn?: string;
+  comparisonColumn?: string;
+}
+
+export interface CalculationEvidence {
+  calculationId: string;
+  question: string;
+  plan: Record<string, unknown>;
+  result: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+}
+
+export interface CalculationOutcome {
+  status: 'needs_clarification' | 'unsupported' | 'calculation_failed';
+  question: string;
+  reasons: string[];
+  candidates: Record<string, unknown>[];
+  errorCode: string | null;
 }
 
 export interface ManagerDecision {
@@ -67,6 +99,10 @@ const isStringArray = (value: unknown): value is string[] => Array.isArray(value
 const isNullableString = (value: unknown): value is string | null => value === null || isString(value);
 const isNullableNumber = (value: unknown): value is number | null => value === null || (typeof value === 'number' && Number.isFinite(value));
 const isObjectArray = (value: unknown): value is JsonObject[] => Array.isArray(value) && value.every(isObject);
+const consultationFields = new Set([
+  'strategic_assessment', 'inferences', 'alternatives', 'evidence_assessment', 'contradictions',
+  'assumptions', 'missing_information', 'limitations', 'evidence_source_ids', 'calculation_ids',
+]);
 
 function invalidResponse(): never {
   throw new DidrahApiError('پاسخ مشاوره یا تصمیم از backend ناقص یا نامعتبر است.', 502, 'invalid_response');
@@ -74,10 +110,31 @@ function invalidResponse(): never {
 
 function readAlternative(value: unknown): ConsultationAlternative {
   if (!isObject(value) || !isString(value.title) || !isString(value.description) ||
-      !isString(value.rationale) || !isStringArray(value.citedSourceIds) || !isStringArray(value.risks)) {
+      !isString(value.rationale) || !isStringArray(value.citedSourceIds) ||
+      !(value.citedCalculationIds === undefined || isStringArray(value.citedCalculationIds)) || !isStringArray(value.risks)) {
     return invalidResponse();
   }
-  return value as unknown as ConsultationAlternative;
+  return { ...value, citedCalculationIds: isStringArray(value.citedCalculationIds) ? value.citedCalculationIds : [] } as unknown as ConsultationAlternative;
+}
+
+function readCalculationEvidence(value: unknown, projectId: string): CalculationEvidence | null {
+  if (value === null || value === undefined) return null;
+  if (!isObject(value) || !isString(value.calculationId) || !isString(value.question) ||
+      !isObject(value.plan) || !isObject(value.result) || !isObject(value.provenance) ||
+      value.provenance.projectId !== projectId || !isString(value.provenance.fileId) ||
+      value.plan.fileId !== value.provenance.fileId || !isString(value.plan.fileName) ||
+      !isString(value.provenance.fileName) || !isString(value.plan.operation) ||
+      !Number.isInteger(value.provenance.usedRowCount) || Number(value.provenance.usedRowCount) < 0 ||
+      !Number.isInteger(value.provenance.sourceRowCount) || Number(value.provenance.sourceRowCount) < 0 ||
+      !Number.isInteger(value.provenance.matchedRowCount) || Number(value.provenance.matchedRowCount) < 0) return invalidResponse();
+  return value as unknown as CalculationEvidence;
+}
+
+export function parseCalculationOutcome(value: unknown): CalculationOutcome {
+  if (!isObject(value) || !['needs_clarification', 'unsupported', 'calculation_failed'].includes(String(value.status)) ||
+      !isString(value.question) || !isStringArray(value.reasons) || !Array.isArray(value.candidates) ||
+      !value.candidates.every(isObject) || !(value.errorCode === null || isString(value.errorCode))) return invalidResponse();
+  return value as unknown as CalculationOutcome;
 }
 
 function readEvidence(value: unknown, projectId: string): ConsultationEvidence {
@@ -99,22 +156,55 @@ function readEvidence(value: unknown, projectId: string): ConsultationEvidence {
   return value as unknown as ConsultationEvidence;
 }
 
+function readContradiction(value: unknown): StrategyConsultation['contradictions'][number] {
+  if (!isObject(value) || !isString(value.description) || !isStringArray(value.sourceIds) ||
+      !isStringArray(value.calculationIds) || (!value.sourceIds.length && !value.calculationIds.length)) return invalidResponse();
+  return value as StrategyConsultation['contradictions'][number];
+}
+
 export function parseStrategyConsultation(value: unknown, projectId: string): StrategyConsultation {
-  if (!isObject(value) || !isString(value.strategicAssessment) ||
+  if (!isObject(value) || !isNullableString(value.strategicAssessment) ||
+      !isNullableString(value.evidenceAssessment) ||
       !Array.isArray(value.evidence) || !isStringArray(value.inferences) ||
-      !Array.isArray(value.alternatives) || value.alternatives.length < 1 ||
+      !Array.isArray(value.alternatives) ||
+      !Array.isArray(value.contradictions) || !isStringArray(value.calculationNotes) ||
+      !['executed', 'needs_clarification', 'unsupported', 'calculation_failed'].includes(String(value.calculationStatus)) ||
       !isStringArray(value.assumptions) || !isStringArray(value.missingInformation) ||
-      !isStringArray(value.limitations)) {
+      !isStringArray(value.limitations) ||
+      !['complete', 'partial'].includes(String(value.completenessStatus)) ||
+      !isStringArray(value.omittedFields) ||
+      value.omittedFields.some(field => !consultationFields.has(field)) ||
+      new Set(value.omittedFields).size !== value.omittedFields.length ||
+      (value.completenessStatus === 'complete' && (value.alternatives.length < 2 || value.omittedFields.length > 0)) ||
+      (value.completenessStatus === 'complete' && !isString(value.strategicAssessment)) ||
+      (value.completenessStatus === 'partial' && (value.omittedFields.length === 0 || value.alternatives.length === 1))) {
     return invalidResponse();
   }
+  const calculationEvidence = readCalculationEvidence(value.calculationEvidence, projectId);
+  const allowedCalculationIds = new Set(calculationEvidence ? [calculationEvidence.calculationId] : []);
+  const alternatives = value.alternatives.map(readAlternative);
+  const contradictions = value.contradictions.map(readContradiction);
+  const evidence = value.evidence.map(item => readEvidence(item, projectId));
+  const allowedSourceIds = new Set(evidence.map(item => item.sourceId));
+  if (alternatives.some(alternative => alternative.citedCalculationIds.some(id => !allowedCalculationIds.has(id))) ||
+      contradictions.some(item => item.calculationIds.some(id => !allowedCalculationIds.has(id)) ||
+        item.sourceIds.some(id => !allowedSourceIds.has(id))) ||
+      (value.calculationStatus === 'executed') !== (calculationEvidence !== null)) return invalidResponse();
   return {
     strategicAssessment: value.strategicAssessment,
-    evidence: value.evidence.map(item => readEvidence(item, projectId)),
+    evidenceAssessment: value.evidenceAssessment,
+    evidence,
+    contradictions,
     inferences: value.inferences,
-    alternatives: value.alternatives.map(readAlternative),
+    alternatives,
     assumptions: value.assumptions,
     missingInformation: value.missingInformation,
     limitations: value.limitations,
+    completenessStatus: value.completenessStatus as StrategyConsultation['completenessStatus'],
+    omittedFields: value.omittedFields,
+    calculationEvidence,
+    calculationStatus: value.calculationStatus as StrategyConsultation['calculationStatus'],
+    calculationNotes: value.calculationNotes,
   };
 }
 
@@ -130,13 +220,114 @@ function readDecision(value: unknown, projectId: string): ManagerDecision {
   return value as unknown as ManagerDecision;
 }
 
+export interface ContinuationConfirmation {
+  fileId: string;
+  sourceVersionId: string;
+  definition: {
+    sheetIndex: number; firstRow: number; headerRow: number; entity: string;
+    granularity: string; rationale: string; mergeColumns: boolean;
+    columns: { column: number; role: 'measure'; definition: string; unit: string;
+      scale: number; aggregation: string }[];
+  };
+}
+
+export interface PersistentRun {
+  id: string;
+  question: string;
+  status: string;
+  response: StrategyConsultation | null;
+  clarificationId: string | null;
+  originRunId: string | null;
+  investigation: { clarification: string | null; steps: { tool?: string; status: string; code?: string }[];
+    calculations: { id: string; values: Record<string, number>; provenance: Record<string, unknown> }[] } | null;
+}
+
+function readRun(value: unknown, projectId: string): PersistentRun {
+  if (!isObject(value) || !isString(value.id) || !isString(value.question) ||
+      value.projectId !== projectId || !isString(value.status) || !isObject(value.results)) {
+    return invalidResponse();
+  }
+  const response = value.results.response;
+  const investigation = value.results.investigation;
+  const summary = isObject(investigation) ? {
+    clarification: isString(investigation.clarification) ? investigation.clarification : null,
+    calculations: Array.isArray(investigation.verifiedCalculations) ? investigation.verifiedCalculations.flatMap(item => {
+      if (!isObject(item) || !isString(item.executionId) || !isObject(item.result) ||
+          !isObject(item.provenance) || item.provenance.projectId !== projectId) return [];
+      const values = Object.fromEntries(Object.entries(item.result)
+        .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])));
+      return [{ id: item.executionId, values, provenance: item.provenance }];
+    }) : [],
+    steps: Array.isArray(investigation.steps) ? investigation.steps.flatMap(item =>
+      isObject(item) && isString(item.status) ? [{
+        status: item.status,
+        tool: isString(item.tool) ? item.tool : undefined,
+        code: isString(item.code) ? item.code : undefined,
+      }] : []) : [],
+  } : null;
+  const clarification = value.results.clarificationRequest;
+  const continuation = value.results.continuation;
+  return { id: value.id, question: value.question, status: value.status, investigation: summary,
+    clarificationId: isObject(clarification) && isString(clarification.id) ? clarification.id : null,
+    originRunId: isObject(continuation) && isString(continuation.originRunId) ? continuation.originRunId : null,
+    response: isObject(response) && 'completenessStatus' in response ? parseStrategyConsultation(response, projectId) : null };
+}
+
 export function createStrategyApi(baseUrl: string, fetcher: typeof fetch = fetch) {
   const request = createApiRequest(baseUrl, fetcher);
+  const runs = (id: string) => 'projects/' + encodeURIComponent(id) + '/analysis-runs';
   return {
-    async consult(projectId: string, question: string): Promise<StrategyConsultation> {
-      const body = await request<unknown>(`projects/${encodeURIComponent(projectId)}/strategy/consult`, {
-        method: 'POST', body: JSON.stringify({ question }),
+    async startRun(projectId: string, question: string, adaptive = false) {
+      return readRun(await request<unknown>(runs(projectId), {
+        method: 'POST', body: JSON.stringify({ question, ...(adaptive ? { adaptive: true } : {}) }),
+      }), projectId);
+    },
+    async continueRun(projectId: string, runId: string, clarificationId: string, answer: string, confirmation?: ContinuationConfirmation) {
+      return readRun(await request<unknown>(runs(projectId) + '/' + encodeURIComponent(runId) + '/continue', {
+        method: 'POST', body: JSON.stringify({ clarificationId, answer, ...(confirmation ? { confirmation } : {}) }),
+      }), projectId);
+    },
+    async reopenRun(projectId: string) {
+      const items = await request<unknown>(runs(projectId) + '?limit=1');
+      if (!Array.isArray(items)) return invalidResponse();
+      if (!items.length) return null;
+      const run = readRun(items[0], projectId);
+      return run;
+    },
+    async saveRunDecision(projectId: string, runId: string, choice: number | 'custom', decision: string, rationale: string) {
+      const path = runs(projectId) + '/' + encodeURIComponent(runId);
+      let body: Record<string, string> = { rationale };
+      if (choice === 'custom') body = { ...body, managerDecision: decision };
+      else {
+        const items = await request<unknown>(path + '/alternatives');
+        if (!Array.isArray(items)) return invalidResponse();
+        const item = items.find(value => isObject(value) && value.ordinal === choice &&
+          value.runId === runId && value.projectId === projectId);
+        if (!item || !isString(item.id)) return invalidResponse();
+        body = { ...body, alternativeId: item.id };
+      }
+      await request<unknown>(path + '/decisions', { method: 'POST', body: JSON.stringify(body) });
+    },
+    async listRunDecisions(projectId: string): Promise<ManagerDecision[]> {
+      const prefix = 'projects/' + encodeURIComponent(projectId);
+      const items = await request<unknown>(prefix + '/analysis-decisions');
+      if (!Array.isArray(items)) return invalidResponse();
+      return items.map(item => {
+        if (!isObject(item) || !isObject(item.content)) return invalidResponse();
+        return readDecision({
+          id: item.id, projectId: item.projectId, createdAt: item.createdAt,
+          selectedAlternative: isObject(item.content.alternative) ? item.content.alternative.title : null,
+          managerDecision: item.content.managerDecision ?? null,
+          managerRationale: item.content.rationale ?? null,
+          consultationQuestion: null,
+        }, projectId);
       });
+    },
+    async consult(projectId: string, question: string, calculationRequest?: CalculationRequest): Promise<StrategyConsultation | CalculationOutcome> {
+      const body = await request<unknown>(`projects/${encodeURIComponent(projectId)}/strategy/consult`, {
+        method: 'POST', body: JSON.stringify({ question, ...(calculationRequest ? { calculationRequest } : {}) }),
+      });
+      if (isObject(body) && body.status !== undefined) return parseCalculationOutcome(body);
       return parseStrategyConsultation(body, projectId);
     },
     async listDecisions(projectId: string): Promise<ManagerDecision[]> {

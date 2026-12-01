@@ -1,3 +1,5 @@
+export const apiTokenStorageKey = 'didrah.access-token.v1';
+
 export class DidrahApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -27,6 +29,7 @@ function errorMessage(code: string, status: number, serverMessage?: string): str
   if (code === 'database_unavailable' || status === 503) {
     return 'پایگاه داده یا سرویس دیدراه در دسترس نیست. اتصال backend را بررسی کنید.';
   }
+  if (status === 401) return 'برای دسترسی به پروژه، توکن ورود را در نوار بالا وارد کنید.';
   if (status === 413) return 'اندازه فایل از سقف مجاز سرور بیشتر است.';
   if (status === 415) return 'این نوع فایل پشتیبانی نمی‌شود.';
   if (code === 'validation_error' || status === 422) return 'اطلاعات ارسالی معتبر نیست. ورودی را بررسی کنید.';
@@ -46,6 +49,14 @@ export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch)
 
     const headers = new Headers(init?.headers);
     headers.set('Accept', 'application/json');
+    if (typeof window !== 'undefined' && !headers.has('Authorization')) {
+      try {
+        const token = window.sessionStorage.getItem(apiTokenStorageKey);
+        if (token) headers.set('Authorization', 'Bearer ' + token);
+      } catch {
+        // Storage may be disabled by the browser.
+      }
+    }
     if (typeof init?.body === 'string' && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
