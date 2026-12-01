@@ -1,12 +1,17 @@
 """Bounded deterministic calculations over project-scoped uploaded tabular files."""
 import csv
+from types import SimpleNamespace
 import math
+from decimal import Decimal
+from app.services.metric_compatibility import convert
 import time
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from sqlalchemy import inspect as inspect_model
+from app.services.semantic_readiness import enforce_readiness, ReadinessBlocked
 from openpyxl import load_workbook
 
 from app.core.config import Settings
@@ -209,7 +214,20 @@ def inspect_distinct_column_values(file: ProjectFile, dataset: Dataset, settings
         path = original_path(file.storage_key, file.file_type, settings)
     except ProcessingError as exc:
         raise AnalysisError(exc.code, str(exc)) from exc
-    frame = _load_frame(path, file, dataset, settings)
+    if getattr(dataset, 'table_id', None):
+        state = inspect_model(file, raiseerr=False)
+        if state is None or state.session is None:
+            raise AnalysisError('readiness_blocked', 'A scoped source session is required.')
+        try:
+            resolved = enforce_readiness(state.session, file, dataset, path, settings,
+                                         AnalysisRequest(operation='row_count', sheet_index=dataset.sheet_index,
+                                                         table_id=dataset.table_id))
+        except ReadinessBlocked as exc:
+            raise AnalysisError('readiness_blocked', str(exc)) from exc
+        dataset = SimpleNamespace(**resolved.profile)
+        frame = pd.DataFrame(resolved.rows, columns=range(dataset.column_count), dtype=object)
+    else:
+        frame = _load_frame(path, file, dataset, settings)
     index = _column_index(dataset, column_name)
     metadata = next(column for column in dataset.columns if int(column["sourceColumnIndex"]) == index + 1)
     _validate_observed_type(frame.iloc[:, index], metadata.get("dataType", "unknown"), column_name)
@@ -234,13 +252,40 @@ def inspect_distinct_column_values(file: ProjectFile, dataset: Dataset, settings
 def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
                     request: AnalysisRequest) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return calculation and provenance; source bytes remain untouched."""
+    if file.project_id != dataset.project_id or file.id != dataset.file_id:
+        raise AnalysisError("invalid_source_scope", "Dataset does not belong to this project file")
     if file.file_type not in {"csv", "xlsx"}:
         raise AnalysisError("unsupported_type", "Only CSV and XLSX datasets can be analyzed")
     try:
         path = original_path(file.storage_key, file.file_type, settings)
     except ProcessingError as exc:
         raise AnalysisError(exc.code, str(exc)) from exc
-    frame = _load_frame(path, file, dataset, settings)
+    # All API and tool paths load the file through their scoped ORM session.
+    state = inspect_model(file, raiseerr=False)
+    readiness = {}
+    resolved = None
+    if state is not None:
+        if state.session is None:
+            raise AnalysisError("readiness_blocked", "A scoped source session is required.")
+        try:
+            resolved = enforce_readiness(state.session, file, dataset, path, settings, request)
+        except ReadinessBlocked as exc:
+            raise AnalysisError("readiness_blocked", str(exc)) from exc
+    if resolved is None:
+        frame = _load_frame(path, file, dataset, settings)
+    else:
+        readiness = resolved.provenance
+        dataset = SimpleNamespace(**resolved.profile)
+        frame = pd.DataFrame(resolved.rows, columns=range(dataset.column_count), dtype=object)
+        first = readiness['source_header_row'] + 1
+        frame.index = range(first, first + len(frame))
+    factor = None
+    if request.target_unit:
+        try:
+            factor = convert(Decimal(1), readiness.get('source_unit'), readiness.get('source_unit_scale'),
+                             request.target_unit, request.target_unit_scale)
+        except ValueError as exc:
+            raise AnalysisError('readiness_blocked', str(exc)) from exc
     source_rows = len(frame)
     filtered = _apply_filters(frame, dataset, request.filters)
     matched_rows = len(filtered)
@@ -259,7 +304,12 @@ def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
             raise AnalysisError("invalid_column_type", "Calculation column must have a consistent numeric type")
         values = _numeric_values(filtered.iloc[:, index])
         method = aggregation if operation == "filtered_aggregation" else operation
-        result = {method: _aggregate(values, method)}
+        aggregate = _aggregate(values, method)
+        result = {method: aggregate}
+        if factor is not None:
+            converted = Decimal(str(aggregate)) * factor
+            result = {method: _number(converted), 'originalValue': aggregate}
+            readiness.update(target_unit=request.target_unit, target_unit_scale=request.target_unit_scale)
         used_rows = len(values)
         aggregation = method
     elif operation in {"group_by_sum", "group_by_mean"}:
@@ -284,6 +334,35 @@ def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
         result = {"groups": [{"value": _json_value(label), method: _number(value)} for label, value in grouped.items()]}
         used_rows = len(values)
         aggregation = method
+    elif operation in {'weighted_average', 'aggregate_ratio'}:
+        if resolved is None:
+            raise AnalysisError('readiness_blocked', 'Confirmed source definitions are required.')
+        value_index = _column_index(dataset, request.value_column)
+        denominator_index = _column_index(dataset, request.denominator_column)
+        if any(dataset.columns[index]['dataType'] != 'number' for index in (value_index, denominator_index)):
+            raise AnalysisError('invalid_column_type', 'Both selected columns must be numeric.')
+        values = _numeric_values(filtered.iloc[:, value_index])
+        denominators = _numeric_values(filtered.iloc[:, denominator_index])
+        if values.empty or (denominators < 0).any():
+            raise AnalysisError('invalid_denominator', 'Select populated nonnegative weights or denominators.')
+        denominator_total = _aggregate(denominators, 'sum')
+        if denominator_total == 0:
+            raise AnalysisError('invalid_denominator', 'The total weight or denominator is zero.')
+        if operation == 'weighted_average':
+            weighted_sum = _aggregate(values * denominators, 'sum')
+            result = {'weightedAverage': _number(weighted_sum / denominator_total),
+                      'weightedSum': weighted_sum, 'totalWeight': denominator_total}
+        else:
+            numerator = _aggregate(values, 'sum')
+            try:
+                scaled = convert(Decimal(str(denominator_total)), readiness['denominator_unit'],
+                                 readiness['denominator_unit_scale'], readiness['source_unit'],
+                                 readiness['source_unit_scale'])
+            except ValueError as exc:
+                raise AnalysisError('readiness_blocked', str(exc)) from exc
+            result = {'ratio': _number(Decimal(str(numerator)) / scaled), 'numeratorTotal': numerator,
+                      'denominatorTotal': denominator_total, 'denominatorInNumeratorUnit': _number(scaled)}
+        used_rows = len(values)
     elif operation == "percentage_change":
         value_index = _column_index(dataset, request.value_column or "")
         comparison_index = _column_index(dataset, request.comparison_column or "")
@@ -340,4 +419,11 @@ def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
         "matched_row_count": matched_rows,
         "used_row_count": used_rows,
     }
+    if resolved is not None:
+        filters_rows = filtered.index
+        if operation == 'percentage_change':
+            filters_rows = filtered.loc[baseline_match | comparison_match].index
+        readiness['matched_source_rows'] = list(filters_rows[:100])
+        readiness['matched_source_rows_truncated'] = len(filters_rows) > 100
+    provenance.update(readiness)
     return result, provenance

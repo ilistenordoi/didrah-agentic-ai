@@ -1,3 +1,4 @@
+from sqlalchemy import UniqueConstraint
 import uuid
 from datetime import datetime
 
@@ -10,6 +11,7 @@ from app.models.base import Base
 class ProjectFile(Base):
     __tablename__ = "project_files"
     __table_args__ = (
+        UniqueConstraint("id", "project_id", name="uq_project_files_id_project"),
         CheckConstraint(
             "file_type IN ('xlsx', 'csv', 'pdf', 'txt', 'md')", name="ck_project_files_type"
         ),

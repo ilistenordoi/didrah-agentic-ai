@@ -4,13 +4,31 @@ import logging
 import re
 import socket
 import ssl
+from contextvars import ContextVar
+from contextlib import contextmanager
 
 import httpx
 
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+_consultation_stage: ContextVar[str] = ContextVar("consultation_stage", default="unknown")
+
+
+@contextmanager
+def consultation_stage(name: str):
+    """Attach a fixed stage label to provider diagnostics without changing client signatures."""
+    token = _consultation_stage.set(name if name in {"assessment", "critical_analysis", "alternatives"} else "unknown")
+    try:
+        yield
+    finally:
+        _consultation_stage.reset(token)
 APINEX_BASE_URL = "https://api.apinex.bond/v1"
+# The APInex aliases do not document strict JSON Schema or strict tool calling
+# on their OpenAI-compatible Chat Completions route. OpenRouter's free alias may
+# route to different upstream models. JSON object mode is the verified common
+# denominator; do not infer strict-schema support from the provider name alone.
+_CHAT_COMPLETION_FORMAT = {"openrouter": "json_object", "apinex": "json_object"}
 
 
 class ProviderUnavailable(Exception):
@@ -24,7 +42,7 @@ class InvalidProviderResponse(Exception):
 
 
 def _invalid_provider_response(category: str, message: str) -> InvalidProviderResponse:
-    logger.warning("LLM provider response rejected category=%s", category)
+    logger.warning("LLM provider response rejected stage=%s category=%s", _consultation_stage.get(), category)
     return InvalidProviderResponse(message, category)
 
 
@@ -35,6 +53,14 @@ def _safe_identifier(value: object, secret: str | None) -> str:
             (secret and secret in value)):
         return "unknown"
     return value if re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", value) else "unknown"
+
+
+def _safe_model_identifier(value: object, secret: str | None) -> str:
+    if (not isinstance(value, str) or len(value) > 120 or
+            re.search(r"(?i)(sk[-_]|or[-_]v1[-_]|AIza|Bearer)", value) or
+            (secret and secret in value)):
+        return "unknown"
+    return value if re.fullmatch(r"[A-Za-z0-9_./:-]{1,120}", value) else "unknown"
 
 
 def _diagnostic_message(status: int, upstream_message: str) -> str:
@@ -77,7 +103,8 @@ def _log_http_error(status: int, response_body: bytes, api_key: str | None) -> N
     summary = _diagnostic_message(status, upstream_message if isinstance(upstream_message, str) else "")
     # Deliberately omit URL, headers, request body, and raw upstream message.
     logger.warning(
-        "LLM provider HTTP failure status=%d category=%s code=%s diagnostic=%s",
+        "LLM provider HTTP failure stage=%s status=%d category=%s code=%s diagnostic=%s",
+        _consultation_stage.get(),
         status,
         category,
         code,
@@ -122,7 +149,8 @@ def _log_transport_error(error: httpx.RequestError) -> None:
     # Log only fixed exception/phase labels. Do not log exception text or request URL.
     phase = _transport_phase(error) if isinstance(error, httpx.TransportError) else "request"
     logger.warning(
-        "LLM provider transport failure phase=%s exception=%s",
+        "LLM provider transport failure stage=%s phase=%s exception=%s",
+        _consultation_stage.get(),
         phase,
         type(error).__name__,
     )
@@ -136,6 +164,46 @@ def _read_limited(response: httpx.Response, limit: int) -> bytes:
         if len(body) > limit:
             break
     return bytes(body)
+
+
+def _log_completion_metadata(body: object, provider: str, requested_model: str, api_key: str) -> None:
+    """Record bounded response diagnostics without logging provider content."""
+    choice = None
+    if isinstance(body, dict):
+        choices = body.get("choices")
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            choice = choices[0]
+    message = choice.get("message") if choice else None
+    content = message.get("content") if isinstance(message, dict) else None
+    finish_reason = choice.get("finish_reason") if choice else None
+    if not isinstance(finish_reason, str) or finish_reason not in {
+        "stop", "length", "content_filter", "tool_calls", "error"
+    }:
+        finish_reason = "unknown"
+    usage = body.get("usage", {}) if isinstance(body, dict) else {}
+    if not isinstance(usage, dict):
+        usage = {}
+
+    def token_count(name: str) -> int | str:
+        value = usage.get(name)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else "unknown"
+
+    logger.info(
+        "LLM provider completion metadata stage=%s provider=%s model=%s finish_reason=%s content_length=%d "
+        "prompt_tokens=%s completion_tokens=%s",
+        _consultation_stage.get(),
+        provider,
+        _safe_model_identifier(requested_model, api_key),
+        finish_reason,
+        len(content) if isinstance(content, str) else 0,
+        token_count("prompt_tokens"),
+        token_count("completion_tokens"),
+    )
+
+
+def _structured_response_format(provider: str) -> dict[str, str]:
+    """Choose the strongest currently verified JSON mode for this provider route."""
+    return {"type": _CHAT_COMPLETION_FORMAT.get(provider, "json_object")}
 
 
 def _extract_text_content(body: object) -> str:
@@ -187,12 +255,17 @@ def _extract_text_content(body: object) -> str:
         content_type = type(content).__name__
         if content_type not in {"dict", "int", "float", "bool"}:
             content_type = "other"
-        logger.warning("LLM provider response rejected category=provider_content_not_text content_type=%s", content_type)
+        logger.warning("LLM provider response rejected stage=%s category=provider_content_not_text content_type=%s",
+                       _consultation_stage.get(), content_type)
         raise InvalidProviderResponse("LLM provider content was not text", "provider_content_not_text")
 
     if not text.strip():
         raise _invalid_provider_response("empty_response", "LLM provider returned empty content")
     return text
+
+
+# Used by the isolated evaluation runner. Only bounded numeric usage is collected.
+completion_usage_sink = None
 
 
 def complete_json(messages: list[dict[str, str]], settings: Settings) -> str:
@@ -215,8 +288,11 @@ def complete_json(messages: list[dict[str, str]], settings: Settings) -> str:
         "model": model,
         "messages": messages,
         "temperature": 0.1,
-        "response_format": {"type": "json_object"},
+        "max_tokens": settings.llm_max_output_tokens,
+        "response_format": _structured_response_format(settings.llm_provider),
     }).encode("utf-8")
+    if len(payload) > settings.llm_max_request_bytes:
+        raise InvalidProviderResponse("LLM context exceeded the size limit", "provider_context_too_large")
     headers = {
         "Authorization": f"Bearer {api_key.get_secret_value()}",
         "Content-Type": "application/json",
@@ -234,15 +310,21 @@ def complete_json(messages: list[dict[str, str]], settings: Settings) -> str:
                 raise InvalidProviderResponse("LLM provider response exceeded the size limit", "provider_response_too_large")
             body = json.loads(response_bytes)
     except InvalidProviderResponse as exc:
-        logger.warning("LLM provider response rejected category=%s", exc.category)
+        logger.warning("LLM provider response rejected stage=%s category=%s", _consultation_stage.get(), exc.category)
         raise
     except httpx.RequestError as exc:
         _log_transport_error(exc)
         raise ProviderUnavailable("LLM provider request failed") from exc
     except httpx.InvalidURL as exc:
-        logger.warning("LLM provider request configuration failure phase=url_configuration")
+        logger.warning("LLM provider request configuration failure stage=%s phase=url_configuration",
+                       _consultation_stage.get())
         raise ProviderUnavailable("LLM provider request failed") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise _invalid_provider_response("provider_response_invalid_json", "LLM provider returned invalid JSON") from exc
 
+    _log_completion_metadata(body, settings.llm_provider, model, api_key.get_secret_value())
+    if completion_usage_sink and isinstance(body, dict) and isinstance(body.get('usage'), dict):
+        completion_usage_sink({name: count for name, count in body['usage'].items()
+                               if name in {'prompt_tokens', 'completion_tokens', 'total_tokens'}
+                               and type(count) is int and count >= 0})
     return _extract_text_content(body)

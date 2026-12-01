@@ -13,6 +13,7 @@ from app.services.llm_provider import APINEX_BASE_URL, InvalidProviderResponse, 
 
 def make_settings() -> Settings:
     return Settings(
+        _env_file=None,
         database_url="postgresql+psycopg://unused",
         llm_api_key=SecretStr("sk-or-v1-test-secret"),
         llm_model="openrouter/free",
@@ -100,6 +101,7 @@ def test_http_provider_error_is_logged_safely_and_payload_is_unchanged(
         "model": "openrouter/free",
         "messages": [{"role": "user", "content": question}],
         "temperature": 0.1,
+        "max_tokens": 4096,
         "response_format": {"type": "json_object"},
     }
     assert f"status={status}" in caplog.text
@@ -144,6 +146,22 @@ def test_apinex_selection_uses_isolated_key_fixed_base_and_configured_model(monk
     payload = json.loads(client.request["content"])
     assert payload["model"] == "free/gemini-3.8-flash"
     assert payload["response_format"] == {"type": "json_object"}
+
+
+def test_provider_response_format_falls_back_to_json_object_for_unverified_schema_routes(monkeypatch):
+    cases = [
+        (_apinex_settings(model="free/deepseek-v4.1-flash"), APINEX_BASE_URL),
+        (make_settings(), "https://openrouter.ai/api/v1"),
+    ]
+    for settings, expected_base in cases:
+        client = FakeClient(response=FakeResponse(200, json.dumps({
+            "choices": [{"message": {"content": "{}"}}],
+        }).encode()))
+        install_fake_client(monkeypatch, client)
+        assert complete_json([], settings) == "{}"
+        payload = json.loads(client.request["content"])
+        assert client.request["url"] == f"{expected_base}/chat/completions"
+        assert payload["response_format"] == {"type": "json_object"}
 
 
 def test_missing_apinex_key_does_not_fall_back_to_openrouter(monkeypatch):
@@ -194,7 +212,10 @@ def test_apinex_timeout_returns_safely_without_retry_or_fallback(monkeypatch, ca
 def test_apinex_json_response_validates_against_didrah_consultation_schema(monkeypatch):
     generated = {
         "strategic_assessment": "داده ساختگی یک مشاهده محدود را نشان می‌دهد.",
+        "evidence_assessment": "نمونه ساختگی کوچک است و نتیجه قطعی نمی‌دهد.",
+        "contradictions": [],
         "evidence_source_ids": ["synthetic-source-1"],
+        "calculation_ids": [],
         "inferences": ["برای بررسی بیشتر، علت‌ها باید آزموده شوند."],
         "alternatives": [{
             "title": "بررسی بیشتر",
@@ -202,6 +223,13 @@ def test_apinex_json_response_validates_against_didrah_consultation_schema(monke
             "rationale": "سناریوی آزمون شواهد کافی برای نتیجه قطعی ندارد.",
             "cited_source_ids": ["synthetic-source-1"],
             "risks": ["زمان‌بر بودن بررسی"],
+        }, {
+            "title": "گردآوری نمونه تکمیلی",
+            "description": "یک نمونه مستقل از پاسخ‌دهندگان گردآوری شود.",
+            "rationale": "این راهکار اطلاعات تازه‌ای فراهم می‌کند.",
+            "cited_source_ids": [],
+            "cited_calculation_ids": [],
+            "risks": ["به زمان بیشتری نیاز دارد."],
         }],
         "assumptions": ["مثال صرفاً ساختگی است."],
         "missing_information": ["داده واقعی در دسترس نیست."],
@@ -278,6 +306,29 @@ def test_successful_httpx_response_uses_existing_openai_compatible_shape(monkeyp
     install_fake_client(monkeypatch, client)
 
     assert complete_json([], make_settings()) == result
+
+
+def test_completion_metadata_is_logged_without_model_content(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="app.services.llm_provider")
+    private_content = '{"private":"DO_NOT_LOG_RESPONSE"}'
+    response = FakeResponse(200, json.dumps({
+        "model": "provider/model-alias",
+        "choices": [{"message": {"content": private_content}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 2345, "completion_tokens": 4096},
+    }).encode())
+    client = FakeClient(response=response)
+    install_fake_client(monkeypatch, client)
+
+    with pytest.raises(InvalidProviderResponse) as raised:
+        complete_json([], make_settings())
+
+    assert raised.value.category == "truncated_response"
+    assert "model=openrouter/free" in caplog.text
+    assert "finish_reason=length" in caplog.text
+    assert "content_length=" in caplog.text
+    assert "prompt_tokens=2345 completion_tokens=4096" in caplog.text
+    assert "DO_NOT_LOG_RESPONSE" not in caplog.text
+    assert "sk-or-v1-test-secret" not in caplog.text
 
 
 @pytest.mark.parametrize(

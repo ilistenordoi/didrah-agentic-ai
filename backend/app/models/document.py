@@ -1,3 +1,4 @@
+from sqlalchemy import Index
 import uuid
 from datetime import datetime
 
@@ -10,7 +11,7 @@ from app.models.base import Base
 
 class DocumentExtraction(Base):
     __tablename__ = "document_extractions"
-    __table_args__ = (UniqueConstraint("file_id", "method", name="uq_document_extractions_file_method"),)
+    __table_args__ = (Index('ix_document_extractions_project_file', 'project_id', 'file_id'), UniqueConstraint("file_id", "method", name="uq_document_extractions_file_method"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id"), nullable=False)
@@ -25,7 +26,7 @@ class DocumentExtraction(Base):
 
 class SourceSegment(Base):
     __tablename__ = "source_segments"
-    __table_args__ = (UniqueConstraint("file_id", "method", "ordinal", name="uq_source_segments_file_method_ordinal"),)
+    __table_args__ = (Index('ix_source_segments_project_file', 'project_id', 'file_id'), UniqueConstraint("file_id", "method", "ordinal", name="uq_source_segments_file_method_ordinal"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id"), nullable=False)

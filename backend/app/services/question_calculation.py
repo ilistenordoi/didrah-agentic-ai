@@ -3,12 +3,15 @@ from dataclasses import dataclass
 import calendar
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.models.dataset import Dataset
 from app.models.project_file import ProjectFile
+from app.repositories.datasets import list_datasets
+from app.repositories.project_files import list_project_files
 from app.schemas.data_analysis import AnalysisRequest
 from app.schemas.question_calculation import (
     CalculationCandidate,
@@ -52,6 +55,30 @@ class DatasetContext:
     dataset: Dataset
 
 
+def project_dataset_contexts(session: Session, project_id: UUID) -> list[DatasetContext]:
+    """Return only processed tabular datasets whose file and dataset share this project."""
+    contexts: list[DatasetContext] = []
+    for file in list_project_files(session, project_id):
+        if file.project_id != project_id or file.file_type not in {"csv", "xlsx"} or file.status != "processed":
+            continue
+        for dataset in list_datasets(session, project_id, file.id):
+            if dataset.project_id == project_id and dataset.file_id == file.id and dataset.outcome == "processed":
+                contexts.append(DatasetContext(file=file, dataset=dataset))
+    return contexts
+
+
+def prefer_discovered_contexts(session, project_id, settings, legacy, file_id=None):
+    if not isinstance(session, Session):
+        return legacy
+    from app.services.planning_catalog import catalog_tables
+
+    tables = [DatasetContext(file, table) for file, table in
+              catalog_tables(session, project_id, settings, file_id)]
+    covered = {(context.file.id, context.dataset.sheet_index) for context in tables}
+    return [*tables, *(context for context in legacy
+                       if (context.file.id, context.dataset.sheet_index) not in covered)]
+
+
 @dataclass
 class _Choice:
     context: DatasetContext
@@ -63,6 +90,13 @@ class _Choice:
     score: int
     reasons: list[str]
     issue: str | None = None
+
+
+@dataclass(frozen=True)
+class CalculationClauseSelection:
+    outcome: Literal["selected", "ambiguous", "none"]
+    clause: str | None
+    candidate_count: int
 
 
 def _normalize(value: str) -> str:
@@ -312,6 +346,12 @@ def _operation(question_tokens: set[str], periods: list[str], groups: list[str],
     has_mean = _has_any(question_tokens, _MEAN)
     has_sum = _has_any(question_tokens, _SUM)
     has_count = _has_any(question_tokens, _COUNT)
+    explicit_rows = _has_any(question_tokens, _ROW_COUNT)
+    distinct = _has_any(question_tokens, ('unique', 'distinct', 'منحصر', 'یکتا', 'یکتای'))
+    if has_count and has_sum and not explicit_rows and not distinct:
+        # Count vocabulary can name a quantity measure inside an explicit sum.
+        # The column planner and readiness gate still have to establish what is additive.
+        has_count = False
     has_min = _has_any(question_tokens, _MIN)
     has_max = _has_any(question_tokens, _MAX)
     has_breakdown = _has_any(question_tokens, _BREAKDOWN)
@@ -319,10 +359,10 @@ def _operation(question_tokens: set[str], periods: list[str], groups: list[str],
     recognized = sum((has_mean, has_sum, has_count, has_min, has_max))
     if has_breakdown and (has_min or has_max or has_count):
         return None, "گروه‌بندی فقط برای جمع یا میانگین پشتیبانی می‌شود؛ این ترکیب را نمی‌توان امن اجرا کرد."
-    if has_count and _has_any(question_tokens, ("unique", "distinct", "منحصر", "یکتای")):
+    if has_count and distinct:
         return None, "شمارش یکتای مقادیر در برنامه‌ریز فعلی پشتیبانی نمی‌شود."
     if has_count and not _has_any(question_tokens, _ROW_COUNT):
-        return None, "شمارش فعلی فقط تعداد ردیف‌ها را محاسبه می‌کند؛ مشخص کنید که شمارش ردیف مدنظر است، نه تعداد موجودیت‌های یکتا."
+        return None, "مشخص کنید که مجموع یک ستون مقدار، تعداد ردیف‌ها، یا شمارش یکتای شناسه‌های رخداد را می‌خواهید. نام ستون را هم مشخص کنید."
     if has_min and has_max or has_mean and has_sum or recognized > 1 and not (has_breakdown and (has_mean or has_sum)):
         return None, "درخواست چند نوع محاسبه دارد؛ نوع محاسبه را مشخص کنید."
     if has_compare:
@@ -343,10 +383,53 @@ def _operation(question_tokens: set[str], periods: list[str], groups: list[str],
     return None, None
 
 
+def _has_explicit_numeric_intent(clause: str) -> bool:
+    tokens = _tokens(clause)
+    periods = [mention.value for mention in _period_mentions(clause) if mention.value is not None]
+    groups = _group_values(clause)
+    direction = _directional_comparison(clause)
+    operation, _ = _operation(tokens, periods, groups, directed=direction is not None)
+    if operation in {"sum", "mean", "min", "max", "row_count", "group_by_sum", "group_by_mean"}:
+        return True
+
+    # Keep unsupported-but-explicit calculations with the planner so it can
+    # return a clarification. Do not classify ordinary strategic comparisons
+    # as calculations unless they mention a measurable domain or explicit data.
+    explicit_aggregate = _has_any(tokens, _SUM + _MEAN + _COUNT + _MIN + _MAX)
+    if explicit_aggregate:
+        return True
+    metric = bool(_concepts(tokens) & {"sales", "cost", "profit", "quantity"})
+    explicit_percentage = _has_any(tokens, ("percentage", "percent", "درصد", "درصدی")) and metric
+    numeric_change = _has_any(tokens, ("growth", "change", "increase", "decrease", "رشد", "تغییر", "افزایش", "کاهش"))
+    explicit_period_comparison = metric and (
+        _has_any(tokens, _COMPARE)
+        and len(periods) >= 2
+    )
+    explicit_group_change = metric and numeric_change and (
+        len(groups) >= 2 or (direction is not None and direction[2] == "group")
+    )
+    explicit_period_sum = len(periods) == 1 and metric and not _has_any(tokens, _COMPARE)
+    return explicit_percentage or explicit_period_comparison or explicit_group_change or explicit_period_sum
+
+
+def select_calculation_clause(question: str) -> CalculationClauseSelection:
+    """Select one clearly delimited numeric clause; never choose among several."""
+    clauses = [part.strip() for part in re.split(
+        r"(?<=[!?؟;؛])\s*|(?<=\.)\s+|\n+", question.strip()
+    ) if part.strip()]
+    candidates = [clause for clause in clauses if _has_explicit_numeric_intent(clause)]
+    if len(candidates) > 1:
+        return CalculationClauseSelection("ambiguous", None, len(candidates))
+    if len(candidates) == 1:
+        return CalculationClauseSelection("selected", candidates[0], 1)
+    return CalculationClauseSelection("none", None, 0)
+
+
 def _candidate(context: DatasetContext, reason: str) -> CalculationCandidate:
     dataset, file = context.dataset, context.file
     return CalculationCandidate(
         file_id=file.id, file_name=file.original_filename, sheet_index=dataset.sheet_index,
+        table_id=getattr(dataset, "table_id", None),
         sheet_name=dataset.sheet_name, row_count=dataset.row_count,
         columns=[{"name": col.get("name", ""), "dataType": col.get("dataType", "unknown"),
                   "sourceColumnIndex": col.get("sourceColumnIndex")} for col in dataset.columns],
@@ -384,7 +467,8 @@ def plan_question(
         return _clarification(request.question, ["جهت مقایسه مشخص نیست؛ مقدار مبنا و مقدار مقایسه را با عبارتی مانند «X نسبت به Y» مشخص کنید."]), None, None
 
     candidates = [context for context in contexts if context.file.file_type in {"csv", "xlsx"}
-                  and context.file.status == "processed" and context.dataset.outcome == "processed"]
+                  and (getattr(context.dataset, "table_id", None) is not None
+                       or (context.file.status == "processed" and context.dataset.outcome == "processed"))]
     if request.file_id:
         candidates = [context for context in candidates if context.file.id == request.file_id]
     if not candidates:
@@ -399,8 +483,15 @@ def plan_question(
         period_column = None
         issue = None
         if operation != "row_count":
+            if operation in {"sum", "group_by_sum"} and getattr(context.dataset, 'definitions', None):
+                additive = {item['column'] for item in context.dataset.definitions
+                            if item['role'] == 'measure' and item['aggregation'] == 'additive'}
+                matching = [item for item in columns if item['sourceColumnIndex'] in additive
+                            and (request.value_column == item['name'] or _column_score(question_tokens, item))]
+            else:
+                matching = []
             value_column, value_options, value_ambiguous = _best_column(
-                question_tokens, columns, hint=request.value_column, required_type="number", exclude_period=True)
+                question_tokens, matching or columns, hint=request.value_column, required_type="number", exclude_period=True)
             if value_column:
                 if request.value_column:
                     reasons.append(f"ستون عددی «{value_column['name']}» با سرنخ صریح انتخاب شد.")
@@ -568,8 +659,10 @@ def plan_question(
         analysis = AnalysisRequest(operation=operation, value_column=str(selected.value_column["name"]), filters=filters)
 
     file, dataset = selected.context.file, selected.context.dataset
+    analysis = analysis.model_copy(update={'sheet_index': dataset.sheet_index,
+                                           'table_id': getattr(dataset, 'table_id', None)})
     plan = CalculationPlan(file_id=file.id, file_name=file.original_filename, sheet_index=dataset.sheet_index,
-                           sheet_name=dataset.sheet_name, operation=operation,
+                           sheet_name=dataset.sheet_name, operation=operation, table_id=analysis.table_id,
                            value_column=analysis.value_column, group_by_column=analysis.group_by_column,
                            comparison_column=analysis.comparison_column, filters=analysis.filters,
                            aggregation=aggregation, baseline_value=baseline, comparison_value=comparison,
@@ -588,7 +681,8 @@ def plan_and_execute(request: QuestionCalculationRequest, contexts: list[Dataset
         result, provenance = analyze_dataset(context.file, context.dataset, settings, analysis)
     except AnalysisError as exc:
         return QuestionCalculationRead(**{
-            **response.model_dump(), "status": "calculation_failed", "reasons": [str(exc)], "error_code": exc.code,
+            **response.model_dump(), "status": "needs_clarification" if exc.code == "readiness_blocked" else "calculation_failed",
+            "reasons": [str(exc)], "error_code": exc.code,
         })
     provenance.update({"comparison_column": analysis.comparison_column,
                        "baseline_value": analysis.baseline_value,

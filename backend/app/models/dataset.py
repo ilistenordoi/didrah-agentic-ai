@@ -1,3 +1,4 @@
+from sqlalchemy import Index
 import uuid
 from datetime import datetime
 from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, func
@@ -7,7 +8,7 @@ from app.models.base import Base
 
 class Dataset(Base):
     __tablename__ = 'datasets'
-    __table_args__ = (UniqueConstraint('file_id', 'sheet_index', name='uq_datasets_file_sheet'),)
+    __table_args__ = (Index('ix_datasets_project_file', 'project_id', 'file_id'), UniqueConstraint('file_id', 'sheet_index', name='uq_datasets_file_sheet'),)
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey('projects.id'), nullable=False)
     file_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey('project_files.id'), nullable=False)

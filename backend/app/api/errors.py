@@ -10,10 +10,13 @@ def install_error_handlers(app: FastAPI) -> None:
     async def http_error_handler(request: Request, exc: HTTPException) -> JSONResponse:
         del request
         detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
+        code = f"http_{exc.status_code}"
+        if isinstance(exc.detail, dict) and exc.detail.get("code") == "readiness_blocked":
+            code, detail = "readiness_blocked", exc.detail["message"]
         return JSONResponse(
             status_code=exc.status_code,
             headers=exc.headers,
-            content={"error": {"code": f"http_{exc.status_code}", "message": detail}},
+            content={"error": {"code": code, "message": detail}},
         )
 
     @app.exception_handler(RequestValidationError)

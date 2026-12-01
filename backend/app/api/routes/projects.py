@@ -8,9 +8,10 @@ from app.repositories.manager_decisions import create_manager_decision, list_man
 from app.repositories.projects import create_project, get_project, list_projects, update_project
 from app.schemas.manager_decision import ManagerDecisionCreate, ManagerDecisionRead
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.schemas.question_calculation import QuestionCalculationRead
 from app.schemas.strategy import StrategyConsultationRead, StrategyConsultationRequest
 from app.services.llm_provider import InvalidProviderResponse, ProviderUnavailable
-from app.services.strategy_consultation import InvalidConsultation, consult
+from app.services.strategy_consultation import CalculationDatasetNotFound, InvalidConsultation, consult
 from app.core.config import get_settings
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -55,17 +56,22 @@ def update_project_endpoint(
     return update_project(session, project, data)
 
 
-@router.post("/{project_id}/strategy/consult", response_model=StrategyConsultationRead)
+@router.post(
+    "/{project_id}/strategy/consult",
+    response_model=StrategyConsultationRead | QuestionCalculationRead,
+)
 def consult_project_strategy(
     project_id: UUID,
     data: StrategyConsultationRequest,
     session: Session = Depends(get_db),
-) -> StrategyConsultationRead:
+) -> StrategyConsultationRead | QuestionCalculationRead:
     project = require_project(session, project_id)
     if project.strategy_path != "brand":
         raise HTTPException(status_code=409, detail="Strategy consultation is currently available for Brand Strategy projects")
     try:
-        return consult(session, project_id, data.question, get_settings())
+        return consult(session, project_id, data.question, get_settings(), data.calculation_request)
+    except CalculationDatasetNotFound as exc:
+        raise HTTPException(status_code=404, detail="Processed dataset file not found") from exc
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (InvalidProviderResponse, InvalidConsultation) as exc:

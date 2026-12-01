@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Project
+from app.core.principal import current_access
 from app.schemas.project import ProjectCreate, ProjectUpdate
 
 
@@ -17,6 +18,9 @@ def build_project_title(issue_description: str) -> str:
 def list_projects(
     session: Session, *, organization_id: UUID | None = None, offset: int = 0, limit: int = 50
 ) -> list[Project]:
+    access = current_access.get()
+    if access is not None:
+        organization_id = access.organization_id
     statement = (
         select(Project)
         .where(Project.organization_id == organization_id)
@@ -30,6 +34,9 @@ def list_projects(
 def get_project(
     session: Session, project_id: UUID, *, organization_id: UUID | None = None
 ) -> Project | None:
+    access = current_access.get()
+    if access is not None:
+        organization_id = access.organization_id
     statement = select(Project).where(
         Project.id == project_id, Project.organization_id == organization_id
     )
@@ -39,6 +46,9 @@ def get_project(
 def create_project(
     session: Session, data: ProjectCreate, *, organization_id: UUID | None = None
 ) -> Project:
+    access = current_access.get()
+    if access is not None:
+        organization_id = access.organization_id
     project = Project(
         organization_id=organization_id,
         title=build_project_title(data.issue_description),

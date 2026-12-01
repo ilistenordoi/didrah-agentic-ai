@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,11 +26,15 @@ def analyze_project_dataset(project_id: UUID, file_id: UUID, request: AnalysisRe
         raise HTTPException(status_code=404, detail="File not found")
     datasets = list_datasets(session, project_id, file_id)
     dataset: Dataset | None = next((item for item in datasets if item.sheet_index == request.sheet_index), None)
+    if dataset is None and request.table_id:
+        dataset = SimpleNamespace(project_id=project_id, file_id=file_id, sheet_index=request.sheet_index)
     if dataset is None:
         raise HTTPException(status_code=409, detail="Dataset structure has not been processed for this worksheet")
     try:
         result, provenance = analyze_dataset(file, dataset, get_settings(), request)
         return AnalysisRead(result=result, provenance=provenance)
     except AnalysisError as exc:
+        if exc.code == 'readiness_blocked':
+            raise HTTPException(409, {'code': exc.code, 'message': str(exc)}) from exc
         status_code = 404 if exc.code == "source_unavailable" else 422
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc

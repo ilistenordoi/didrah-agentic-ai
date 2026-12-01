@@ -13,11 +13,54 @@ from app.core.config import Settings
 from app.db import get_db
 from app.main import app
 from app.schemas.question_calculation import QuestionCalculationRequest
-from app.services.question_calculation import DatasetContext, plan_and_execute
+from app.services.question_calculation import DatasetContext, plan_and_execute, select_calculation_clause
 
 P1, P2 = uuid.uuid4(), uuid.uuid4()
 F1, F2 = uuid.uuid4(), uuid.uuid4()
 SETTINGS = Settings(database_url="postgresql+psycopg://unused:unused@localhost/test")
+
+
+@pytest.mark.parametrize(("question", "expected_clause"), [
+    (
+        "درآمد فروش در مهر ۱۴۰۵ نسبت به مهر ۱۴۰۴ چند درصد رشد کرده است؟ با توجه به شواهد کاهش نرخ خرید مجدد، چه راهبردی پیشنهاد می‌کنی؟",
+        "درآمد فروش در مهر ۱۴۰۵ نسبت به مهر ۱۴۰۴ چند درصد رشد کرده است؟",
+    ),
+    (
+        "What was monthly revenue growth in 2025 compared with 2024? Given the evidence, what strategy should we consider?",
+        "What was monthly revenue growth in 2025 compared with 2024?",
+    ),
+    (
+        "Revenue change from 2024 to 2025؟ سپس چه راهبردی برای برند مناسب است؟",
+        "Revenue change from 2024 to 2025؟",
+    ),
+])
+def test_selects_one_explicit_calculation_clause_from_mixed_question(question, expected_clause):
+    selection = select_calculation_clause(question)
+    assert selection.outcome == "selected"
+    assert selection.candidate_count == 1
+    assert selection.clause == expected_clause
+
+
+def test_multiple_explicit_calculation_clauses_remain_ambiguous():
+    selection = select_calculation_clause(
+        "What is the total revenue in 2024? What is the average order value in 2025?"
+    )
+    assert selection.outcome == "ambiguous"
+    assert selection.clause is None
+    assert selection.candidate_count == 2
+
+
+@pytest.mark.parametrize("question", [
+    "How can we improve customer loyalty? What evidence is missing?",
+    "چطور وفاداری مشتریان را تقویت کنیم؟ چه اطلاعاتی کم است؟",
+    "How can we improve revenue growth strategy?",
+    "چطور راهبرد رشد فروش را بهبود دهیم؟",
+])
+def test_question_without_numeric_intent_does_not_select_calculation(question):
+    selection = select_calculation_clause(question)
+    assert selection.outcome == "none"
+    assert selection.clause is None
+    assert selection.candidate_count == 0
 
 
 def context(path: Path, *, project_id=P1, file_id=F1, filename="general.csv", columns=None,
@@ -279,8 +322,10 @@ def test_question_api_is_project_scoped_and_returns_typed_result(monkeypatch):
     dataset = SimpleNamespace(project_id=P1, file_id=F1, outcome="processed")
     app.dependency_overrides[get_db] = lambda: session
     monkeypatch.setattr(routes, "get_project", lambda db, project_id, organization_id=None: object() if project_id == P1 else None)
-    monkeypatch.setattr(routes, "list_project_files", lambda db, project_id: [file] if project_id == P1 else [])
-    monkeypatch.setattr(routes, "list_datasets", lambda db, project_id, file_id: [dataset] if project_id == P1 and file_id == F1 else [])
+    monkeypatch.setattr(
+        routes, "project_dataset_contexts",
+        lambda db, project_id: [DatasetContext(file, dataset)] if project_id == P1 else [],
+    )
     monkeypatch.setattr(routes, "get_settings", lambda: SETTINGS)
     monkeypatch.setattr(routes, "plan_and_execute", lambda *args: {
         "status": "executed", "question": "count rows", "result": {"count": 3},
@@ -316,3 +361,24 @@ def test_invalid_question_and_unprocessed_datasets_do_not_execute(monkeypatch):
     response = plan_and_execute(QuestionCalculationRequest(question="count rows"), [DatasetContext(file, dataset)], SETTINGS)
     assert response.status == "needs_clarification"
     assert response.result is None
+
+
+@pytest.mark.parametrize(('query', 'expected'), [
+    ('مجموع تعداد سفارش چقدر است؟', 'sum'),
+    ('What is the total number of orders?', 'sum'),
+    ('تعداد ردیف‌های فایل چقدر است؟', 'row_count'),
+    ('Count the rows.', 'row_count'),
+])
+def test_count_word_can_name_an_additive_measure_in_an_explicit_sum(query, expected):
+    from app.services.question_calculation import _operation, _tokens
+
+    operation, issue = _operation(_tokens(query), [], [])
+    assert (operation, issue) == (expected, None)
+
+
+@pytest.mark.parametrize('query', ['تعداد یکتای مشتریان', 'Count distinct customers', 'تعداد سفارش چقدر است؟'])
+def test_entity_count_without_supported_granularity_does_not_fall_back_to_rows(query):
+    from app.services.question_calculation import _operation, _tokens
+
+    operation, issue = _operation(_tokens(query), [], [])
+    assert operation is None and issue

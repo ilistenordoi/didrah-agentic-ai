@@ -1,11 +1,14 @@
 # Development roadmap
 
-1. **Frontend Foundation — completed.** Next.js dashboard, RTL project creation/list/detail flow, and legacy localStorage persistence.
-2. **Backend and PostgreSQL — implementation complete; live verification pending.** FastAPI, SQLAlchemy, Alembic, PostgreSQL project CRUD, and typed frontend API mode are implemented. CRUD verification requires the configured `didrah_dev` PostgreSQL service to be reachable.
-3. **File Upload and Management — implementation and isolated tests in progress; live verification pending.** Project-scoped upload/list endpoints, local disk storage, metadata migration, and the project File Library are implemented. Do not mark complete until the additive migration and upload/list/reload flow are verified against the confirmed PostgreSQL target.
-4. **Excel/CSV Processing and Preview — structural ingestion, deterministic calculations, and narrow question-to-calculation planning implemented; live database verification pending.** CSV and every XLSX sheet receive bounded, deterministic metadata and quality observations. Project-scoped row count, aggregation, grouping, filtering, and period/group percentage-change calculations read the original file after structure processing. A deterministic Persian/English planner can select from processed project metadata, clarify ambiguity, and execute supported plans through that same calculation service. Spreadsheet row preview, broader natural-language coverage, and live database verification remain pending.
-5. **Evidence discovery — deterministic project-scoped document and structured metadata search implemented; live database verification pending.** Human review, trusted retrieval, embeddings, RAG, and AI analysis remain planned.
-6. **Interactive Strategy Consultation — backend and frontend MVP flow implemented.** Brand Strategy managers can submit a real question, review the structured response and source provenance, and see advisory/quality limitations. The consultation response remains in frontend memory and is not saved as history.
-7. **Human Decision, Reports, and Versioning — manager decision capture UI/API implemented; migration application pending.** Managers explicitly select an alternative or enter a written decision, with optional rationale; saved decisions load from the project API. Apply revision `0006_manager_decisions` to the confirmed PostgreSQL database before live persistence verification. Reports and versioning remain planned.
-8. **Proactive Monitoring and Analytical Dashboard — planned.**
-9. **Docker, Testing, and Demo Preparation — planned.**
+| Area | Current state |
+|---|---|
+| Frontend and PostgreSQL foundation | RTL project workspace, project CRUD, file uploads, document extraction and structured ingestion. Legacy localStorage projects require an explicit import. |
+| Shared decision foundation | Persistent Brand Strategy runs, scoped access, evidence snapshots, manager decisions and versioned artifacts. Four other domain contracts have no executable workflows. |
+| Analytical data foundation | Table discovery, readiness reports, confirmed metric semantics, bounded Pandas calculations and deterministic Persian/English planning. Arbitrary joins, broad natural-language planning and full spreadsheet preview remain open. |
+| Evidence and reasoning | Project-scoped lexical evidence discovery, bounded staged consultation and opt-in adaptive investigation. OCR remains excluded from consultation. Model interpretations and document claims remain distinct from deterministic arithmetic. |
+| Manager decision and UI | The current workspace supports persistent runs, clarification and manager decisions. The legacy consultation API remains ephemeral. Artifact management UI and production identity lifecycle remain open. |
+| Operations and future domains | Broader live evaluation, proactive monitoring, organization-wide analytics, additional strategic domains and deployment preparation remain open. |
+
+Migrations through 0009 and persisted runs were exercised on disposable PostgreSQL. This checkpoint does not apply migrations to the development database. The Phase 3D live smoke exposed calculation and response-completeness failures. Phase 3E corrected the reproduced paths in mocked evaluations; the follow-up with a live model still needs explicit authorization. Adaptive mode remains opt-in.
+
+See [architecture](architecture.md), [data readiness](data-readiness.md) and [evaluation](evaluation-phase3c.md).

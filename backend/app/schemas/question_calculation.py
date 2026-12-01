@@ -1,13 +1,14 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from app.schemas.data_analysis import AnalysisFilter, AnalysisProvenance
 from app.schemas.project import ProjectSchema
 
 
 class QuestionCalculationRequest(ProjectSchema):
+    model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=2, max_length=2000)
     file_id: UUID | None = None
     value_column: str | None = Field(default=None, min_length=1, max_length=255)
@@ -23,6 +24,7 @@ class QuestionCalculationRequest(ProjectSchema):
 class CalculationPlan(ProjectSchema):
     file_id: UUID
     file_name: str
+    table_id: UUID | None = None
     sheet_index: int
     sheet_name: str | None
     operation: Literal[
@@ -43,6 +45,7 @@ class CalculationPlan(ProjectSchema):
 class CalculationCandidate(ProjectSchema):
     file_id: UUID
     file_name: str
+    table_id: UUID | None = None
     sheet_index: int
     sheet_name: str | None
     row_count: int
