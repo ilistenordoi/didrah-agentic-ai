@@ -1,0 +1,71 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy.orm import Session
+
+from app.core.access import local_access, require_scoped_project
+from app.core.principal import AccessContext
+from app.db import get_db
+from app.repositories import questions as repository
+from app.schemas.question import QuestionCreate, QuestionRead, QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate
+from app.services import questions as service
+
+router = APIRouter(prefix='/projects/{project_id}/questions', tags=['strategic questions'])
+
+
+@router.post('', response_model=QuestionRead, status_code=201)
+def create(project_id: UUID, data: QuestionCreate, session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return service.create_question(session, project_id, access.actor_id, data)
+
+
+@router.get('', response_model=list[QuestionRead])
+def listing(project_id: UUID, status: QuestionStatus | None = None,
+            session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return repository.list_questions(session, project_id, status)
+
+
+@router.get('/{question_id}', response_model=QuestionRead)
+def detail(project_id: UUID, question_id: UUID, session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return service.require_question(session, project_id, question_id)
+
+
+@router.patch('/{question_id}', response_model=QuestionRead)
+def update(project_id: UUID, question_id: UUID, data: QuestionUpdate,
+           session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return service.update_question(session, question, access.actor_id, data)
+
+
+@router.post('/{question_id}/archive', response_model=QuestionRead)
+def archive(project_id: UUID, question_id: UUID, session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return service.archive_question(session, question, access.actor_id)
+
+
+@router.post('/{question_id}/sources', response_model=QuestionSourceRead, status_code=201)
+def attach(project_id: UUID, question_id: UUID, data: QuestionSourceCreate,
+           session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return service.attach_source(session, question, access.actor_id, data)
+
+
+@router.delete('/{question_id}/sources/{file_id}', status_code=204)
+def detach(project_id: UUID, question_id: UUID, file_id: UUID,
+           session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    service.detach_source(session, question, access.actor_id, file_id)
+    return Response(status_code=204)
+
+
+@router.get('/{question_id}/sources', response_model=list[QuestionSourceRead])
+def sources(project_id: UUID, question_id: UUID, session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    service.require_question(session, project_id, question_id)
+    return [service.source_read(row) for row in repository.list_sources(session, project_id, question_id)]
