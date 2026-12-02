@@ -4,9 +4,9 @@ from app.models.analysis_run import AnalysisRun
 TRANSITIONS = {
     'pending': {'running', 'cancelled'},
     'running': {'awaiting_clarification', 'partial', 'blocked', 'awaiting_decision', 'failed'},
-    'awaiting_clarification': {'cancelled'}, 'partial': {'cancelled'},
+    'awaiting_clarification': {'cancelled', 'continued'}, 'partial': {'cancelled'},
     'blocked': {'cancelled'}, 'awaiting_decision': {'completed', 'cancelled'},
-    'completed': set(), 'failed': set(), 'cancelled': set(),
+    'continued': set(), 'completed': set(), 'failed': set(), 'cancelled': set(),
 }
 
 def create_run(session, project_id, domain_id, question, initial_results=None):

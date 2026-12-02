@@ -19,7 +19,15 @@ from app.services.strategic_outputs import scoped, record_decision, create_artif
 router = APIRouter(prefix='/projects/{project_id}', tags=['shared intelligence'])
 
 def encode(item):
-    return jsonable_encoder({to_camel(column.name):getattr(item,column.name) for column in item.__table__.columns})
+    # Legacy routes keep their pre-question response fields.
+    excluded = {
+        AnalysisRun: {'question_id', 'previous_run_id', 'run_reason', 'snapshot_status'},
+        AnalysisDecision: {'question_id', 'superseded_by_id', 'superseded_at'},
+    }.get(type(item), set())
+    return jsonable_encoder({
+        to_camel(column.name): getattr(item, column.name)
+        for column in item.__table__.columns if column.name not in excluded
+    })
 
 @router.get('/tools')
 def tools(project_id: UUID, session: Session=Depends(get_db), access=Depends(local_access)):

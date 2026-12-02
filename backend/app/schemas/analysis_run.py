@@ -7,7 +7,7 @@ from app.schemas.project import ProjectSchema
 from app.schemas.intelligence import StrictInput
 from app.schemas.semantic_data import TableConfirmation
 
-RunStatus = Literal['pending', 'running', 'awaiting_clarification', 'partial', 'blocked', 'awaiting_decision', 'completed', 'failed', 'cancelled']
+RunStatus = Literal['pending', 'running', 'awaiting_clarification', 'continued', 'partial', 'blocked', 'awaiting_decision', 'completed', 'failed', 'cancelled']
 
 class AnalysisRunCreate(StrategyConsultationRequest):
     domain_id: str = 'brand_strategy'

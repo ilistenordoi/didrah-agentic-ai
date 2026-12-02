@@ -27,7 +27,7 @@ export function keyboardWorkspaceStage(current: WorkspaceStageId, key: string): 
 
 export function analysisStatusLabel(status: string) {
   const labels: Record<string, string> = {
-    pending: 'در انتظار اجرا', running: 'در حال اجرا', awaiting_clarification: 'نیازمند اطلاعات تکمیلی',
+    continued: 'ادامه یافت', pending: 'در انتظار اجرا', running: 'در حال اجرا', awaiting_clarification: 'نیازمند اطلاعات تکمیلی',
     awaiting_decision: 'آماده بررسی مدیر', partial: 'تحلیل ناقص', blocked: 'تحلیل متوقف شده',
     completed: 'تصمیم ثبت شده', failed: 'خطا در اجرای تحلیل', cancelled: 'تحلیل لغو شده',
   };

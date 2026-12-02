@@ -13,3 +13,4 @@ from app.models.analysis_run import AnalysisRun
 __all__.append('AnalysisRun')
 from app.models.intelligence import SourceVersion, ToolExecution, PersistedAlternative, AnalysisDecision, Artifact, ArtifactVersion, ArtifactDependency, ArtifactEvent
 from app.models.readiness import ReadinessReport
+from app.models.question import AnalysisRunSource, QuestionClarification, QuestionEvent, QuestionSource, StrategicQuestion

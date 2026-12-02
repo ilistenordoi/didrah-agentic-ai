@@ -39,13 +39,19 @@ class PersistedAlternative(Record, Base):
 
 class AnalysisDecision(Record, Base):
     __tablename__ = 'analysis_decisions'
-    __table_args__ = (UniqueConstraint('id','run_id','project_id'), ForeignKeyConstraint(['run_id','project_id'],['analysis_runs.id','analysis_runs.project_id']), ForeignKeyConstraint(['alternative_id','run_id','project_id'],['analysis_alternatives.id','analysis_alternatives.run_id','analysis_alternatives.project_id']))
+    __table_args__ = (UniqueConstraint('id','run_id','project_id'), ForeignKeyConstraint(['run_id','project_id'],['analysis_runs.id','analysis_runs.project_id']), ForeignKeyConstraint(['alternative_id','run_id','project_id'],['analysis_alternatives.id','analysis_alternatives.run_id','analysis_alternatives.project_id']),
+                      ForeignKeyConstraint(['question_id','project_id'], ['strategic_questions.id','strategic_questions.project_id'],
+                                           name='fk_analysis_decisions_question'))
     run_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     alternative_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     domain_id: Mapped[str] = mapped_column(String(50))
     actor_id: Mapped[str] = mapped_column(String(80))
     content: Mapped[dict] = mapped_column(JSONB)
     approval_state: Mapped[str] = mapped_column(String(30), default='recorded_by_manager')
+    question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    superseded_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey('analysis_decisions.id', name='fk_analysis_decisions_superseded_by'))
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 class Artifact(Record, Base):
     __tablename__ = 'strategic_artifacts'
