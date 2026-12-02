@@ -50,12 +50,19 @@ def continue_analysis(project_id: UUID, run_id: UUID, data: ContinueAnalysis,
     from app.models.analysis_run import AnalysisRun
 
     require_scoped_project(session, project_id, access)
-    parent = session.scalar(select(AnalysisRun).where(
-        AnalysisRun.id == run_id, AnalysisRun.project_id == project_id).with_for_update())
+    query = select(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.project_id == project_id)
+    parent = session.scalar(query)
     if parent is None:
         raise HTTPException(404, 'Analysis run not found')
-    if parent.question_id is not None and parent.snapshot_status == 'complete':
-        raise HTTPException(409, 'Linked continuation for strategic questions is not available yet')
+    if parent.question_id is not None:
+        from app.services.question_runs import continue_question_run
+        from app.services.questions import require_question
+
+        question_record = require_question(session, project_id, parent.question_id, lock=True)
+        return AnalysisRunRead.model_validate(
+            continue_question_run(session, question_record, run_id, data, get_settings(), access)
+        )
+    parent = session.scalar(query.with_for_update().execution_options(populate_existing=True))
     question = parent.results.get('investigation', {}).get('clarification')
     if parent.status != 'awaiting_clarification' or not isinstance(question, str) or not question:
         raise HTTPException(409, 'Analysis is not awaiting clarification')
@@ -81,29 +88,32 @@ def continue_analysis(project_id: UUID, run_id: UUID, data: ContinueAnalysis,
             {'question': prior['question'], 'answer': prior['answer']},
         ][-2:]
     if data.confirmation:
-        from app.api.routes.readiness import record_table_confirmation
-        from app.models.intelligence import SourceVersion
-        from app.repositories.project_files import get_project_file
-        from app.services.dataset_processing import ProcessingError, original_path
-        from app.services.semantic_readiness import ReadinessBlocked, source_digest
-
-        selection = data.confirmation
-        file = get_project_file(session, project_id, selection.file_id)
-        version = session.get(SourceVersion, selection.source_version_id)
-        if file is None or version is None or version.project_id != project_id or version.file_id != file.id:
-            raise HTTPException(404, 'Source version not found')
-        try:
-            path = original_path(file.storage_key, file.file_type, settings)
-            if source_digest(path, settings.max_upload_size_bytes) != version.sha256:
-                raise ReadinessBlocked('Inspect and confirm the current source version')
-        except (OSError, ProcessingError, ReadinessBlocked):
-            raise HTTPException(409, 'Inspect and confirm the current source version') from None
-        confirmed = record_table_confirmation(session, project_id, file.id, version.id,
-                                              selection.definition, access)
-        event['readinessConfirmation'] = {
-            'fileId': str(file.id), 'sourceVersionId': str(version.id),
-            'confirmedAt': confirmed['confirmedAt'], 'sheetIndex': confirmed['sheetIndex'],
-            'headerRow': confirmed['headerRow'],
-        }
+        event['readinessConfirmation'] = apply_confirmation(session, project_id, data.confirmation, settings, access)
     request = AnalysisRunCreate.model_validate(parent.results['input']).model_copy(update={'adaptive': True})
     return execute_run(session, project_id, request, settings, access, continuation=event)
+
+
+def apply_confirmation(session, project_id, selection, settings, access):
+    from app.api.routes.readiness import record_table_confirmation
+    from app.models.intelligence import SourceVersion
+    from app.repositories.project_files import get_project_file
+    from app.services.dataset_processing import ProcessingError, original_path
+    from app.services.semantic_readiness import ReadinessBlocked, source_digest
+
+    file = get_project_file(session, project_id, selection.file_id)
+    version = session.get(SourceVersion, selection.source_version_id)
+    if file is None or version is None or version.project_id != project_id or version.file_id != file.id:
+        raise HTTPException(404, 'Source version not found')
+    try:
+        path = original_path(file.storage_key, file.file_type, settings)
+        if source_digest(path, settings.max_upload_size_bytes) != version.sha256:
+            raise ReadinessBlocked('Inspect and confirm the current source version')
+    except (OSError, ProcessingError, ReadinessBlocked):
+        raise HTTPException(409, 'Inspect and confirm the current source version') from None
+    confirmed = record_table_confirmation(session, project_id, file.id, version.id,
+                                          selection.definition, access)
+    return {
+        'fileId': str(file.id), 'sourceVersionId': str(version.id),
+        'confirmedAt': confirmed['confirmedAt'], 'sheetIndex': confirmed['sheetIndex'],
+        'headerRow': confirmed['headerRow'],
+    }

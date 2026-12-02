@@ -1,6 +1,6 @@
 """Domain contracts describe intended methodology, not completed capabilities."""
 from typing import Literal
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 class StrategicDomain(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -11,6 +11,7 @@ class StrategicDomain(BaseModel):
     status: Literal['reference_mvp', 'contract_only']
     required_evidence: tuple[str, ...]
     optional_evidence: tuple[str, ...] = ()
+    category_labels_fa: dict[str, str] = Field(default_factory=dict, exclude=True)
     required_context: tuple[str, ...] = ('objectives', 'constraints')
     capabilities: tuple[str, ...] = ()
     reasoning_instructions: str

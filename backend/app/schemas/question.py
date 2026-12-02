@@ -97,6 +97,7 @@ class EvidenceNeed(ProjectSchema):
 
 
 class MissingEvidence(ProjectSchema):
+    code: Literal['missing_required_evidence'] = 'missing_required_evidence'
     category: str
     impact: str
 
@@ -121,3 +122,32 @@ class QuestionReadiness(ProjectSchema):
     files: list[QuestionFileReadiness]
     can_start: bool
     blocked_reason: str | None
+    new_sources_since_latest_run: list[UUID]
+
+
+
+class RunSourceSnapshot(ProjectSchema):
+    file_id: UUID
+    file_name: str
+    short_hash: str
+
+
+class QuestionRunHistory(ProjectSchema):
+    id: UUID
+    status: str
+    run_reason: str | None
+    previous_run_id: UUID | None
+    created_at: datetime
+    snapshot_status: str | None
+    snapshot: list[RunSourceSnapshot]
+
+
+class QuestionClarificationRead(ProjectSchema):
+    id: UUID
+    run_id: UUID
+    clarification_id: UUID
+    question_text: str
+    answer: str
+    actor_id: str
+    answered_at: datetime
+    still_valid: bool

@@ -8,8 +8,8 @@ from app.core.config import Settings, get_settings
 from app.core.principal import AccessContext
 from app.db import get_db
 from app.repositories import questions as repository
-from app.schemas.analysis_run import QuestionRunRead, QuestionRunStart
-from app.schemas.question import QuestionReadiness, QuestionCreate, QuestionRead, QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate
+from app.schemas.analysis_run import ContinueAnalysis, QuestionRunRead, QuestionRunStart
+from app.schemas.question import QuestionClarificationRead, QuestionRunHistory, QuestionReadiness, QuestionCreate, QuestionRead, QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate
 from app.services import question_runs
 from app.services import questions as service
 
@@ -89,3 +89,35 @@ def start_run(project_id: UUID, question_id: UUID, data: QuestionRunStart,
     require_scoped_project(session, project_id, access)
     question = service.require_question(session, project_id, question_id, lock=True)
     return question_runs.start_question_run(session, question, settings, access, data)
+
+
+@router.post('/{question_id}/analysis-runs/{run_id}/continue', response_model=QuestionRunRead, status_code=201)
+def continue_run(project_id: UUID, question_id: UUID, run_id: UUID, data: ContinueAnalysis,
+                 session: Session = Depends(get_db), access: AccessContext = Depends(local_access),
+                 settings: Settings = Depends(get_settings)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return question_runs.continue_question_run(session, question, run_id, data, settings, access)
+
+
+@router.get('/{question_id}/analysis-runs', response_model=list[QuestionRunHistory])
+def run_history(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+                access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return question_runs.history(session, service.require_question(session, project_id, question_id))
+
+
+@router.get('/{question_id}/clarifications', response_model=list[QuestionClarificationRead])
+def clarification_history(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+                          access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id)
+    return list(session.scalars(question_runs.list_clarifications(session, question)))
+
+
+@router.post('/{question_id}/clarifications/{clarification_id}/invalidate', response_model=QuestionClarificationRead)
+def invalidate_clarification(project_id: UUID, question_id: UUID, clarification_id: UUID,
+                             session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return question_runs.invalidate_clarification(session, question, clarification_id, access)

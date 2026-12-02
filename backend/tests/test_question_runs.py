@@ -175,3 +175,71 @@ def test_concurrent_starts_and_snapshot_tool_scope(run_workspace, engine, monkey
         assert session.scalar(sa.select(sa.func.count()).select_from(AnalysisRun).where(
             AnalysisRun.question_id == qid,
         )) == 1
+
+
+def test_followup_chain_history_invalidation_and_new_sources(run_workspace, monkeypatch):
+    import json
+    from app.services import investigation
+
+    client, base, qid, file = run_workspace
+    path = f'{base}/questions/{qid}'
+    original = file('market.csv')
+    attach(client, path, original)
+    contexts = []
+
+    def clarify(messages, _settings):
+        contexts.append(json.loads(messages[1]['content'])['managerContext'])
+        return '{"action":"clarify","question":"What reporting period applies?"}'
+
+    monkeypatch.setattr(investigation, 'complete_json', clarify)
+    first = client.post(path + '/analysis-runs', json={'adaptive': True}).json()
+    assert first['status'] == 'awaiting_clarification'
+    assert client.get(path + '/readiness').json()['newSourcesSinceLatestRun'] == []
+
+    added = file('additional.csv')
+    attach(client, path, added)
+    assert client.get(path + '/readiness').json()['newSourcesSinceLatestRun'] == [str(added.id)]
+
+    def continue_with(run, answer, prefix):
+        reply = client.post(f"{prefix}/analysis-runs/{run['id']}/continue", json={
+            'clarificationId': run['results']['clarificationRequest']['id'], 'answer': answer,
+        })
+        assert reply.status_code == 201, reply.text
+        return reply.json()
+
+    second = continue_with(first, 'Fixture answer A', path)
+    third = continue_with(second, 'Fixture answer B', base)
+    assert [a['answer'] for a in contexts[-1]] == ['Fixture answer A', 'Fixture answer B']
+    history = client.get(path + '/analysis-runs').json()
+    assert [run['status'] for run in history] == ['awaiting_clarification', 'continued', 'continued']
+    assert [run['previousRunId'] for run in history] == [second['id'], first['id'], None]
+    assert [run['runReason'] for run in history] == ['clarification', 'clarification', 'initial']
+    assert history[0]['id'] == third['id']
+    assert {item['fileName'] for item in history[0]['snapshot']} == {'market.csv', 'additional.csv'}
+    assert all(len(item['shortHash']) == 12 for item in history[0]['snapshot'])
+    assert client.get(path + '/readiness').json()['newSourcesSinceLatestRun'] == []
+    answers = client.get(path + '/clarifications').json()
+    assert len(answers) == 2
+    assert client.post(f"{path}/clarifications/{answers[1]['id']}/invalidate").json()['stillValid'] is False
+    restarted = client.post(f"{base}/analysis-runs/{third['id']}/restart")
+    assert restarted.status_code == 201, restarted.text
+    assert [item['answer'] for item in contexts[-1]] == ['Fixture answer B']
+    history = client.get(path + '/analysis-runs').json()
+    assert history[0]['previousRunId'] == third['id']
+    assert history[0]['runReason'] == 'retry' and history[1]['status'] == 'continued'
+
+
+def test_persian_readiness_limitations_use_domain_labels(run_workspace, monkeypatch):
+    from app.services import investigation
+
+    client, base, qid, file = run_workspace
+    path = f'{base}/questions/{qid}'
+    assert client.patch(path, json={'title': 'چه گزینه‌هایی برای توسعه برند داریم؟'}).status_code == 200
+    attach(client, path, file('market.csv'), 'audience')
+    missing = client.get(path + '/readiness').json()['missing']
+    assert missing[0]['code'] == 'missing_required_evidence'
+    assert 'شرح سازمان' in missing[0]['impact']
+    monkeypatch.setattr(investigation, 'complete_json',
+                        lambda *_: '{"action":"clarify","question":"دوره گزارش چیست؟"}')
+    run = client.post(path + '/analysis-runs', json={'adaptive': True}).json()
+    assert run['results']['limitations'] == [item['impact'] for item in missing]

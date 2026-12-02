@@ -35,6 +35,7 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
     if question_context:
         initial['questionContext'] = question_context
         initial['limitations'] = [item['impact'] for item in question_context['missingEvidence']]
+    manager_context = question_context.get('clarificationAnswers', []) if question_context else continuation
     snapshot = {**initial, 'provider': settings.llm_provider, 'model': settings.apinex_model if settings.llm_provider == 'apinex' else settings.llm_model, 'workflow_version': 'brand-adaptive-v1' if request.adaptive else 'brand-stages-v1',
                 'input': request.model_dump(mode='json'), 'approval_status': 'not_approved'}
     transition(session, run, 'running', 'evidence_preparation', results=snapshot)
@@ -93,7 +94,7 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
         if request.adaptive:
             investigation, reused = investigate(
                 request.question, domain, settings, budget, before_provider, execute, checkpoint,
-                manager_context=continuation if continuation else question_context)
+                manager_context=manager_context)
             sufficiency = summarize_sufficiency(domain, investigation)
             checkpoint('evidence_sufficiency', {'sufficiency': sufficiency})
             if investigation['clarification']:
@@ -109,7 +110,7 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
                 return transition(session, run, 'awaiting_clarification', 'investigation', results=snapshot)
             extra['investigation_context'] = {
                 'sufficiency': sufficiency,
-                'managerContext': continuation,
+                'managerContext': manager_context,
                 'claimReviews': bounded(investigation['claimReviews'], 6000),
                 'toolCalculations': bounded(investigation['verifiedCalculations'], 12000),
             }

@@ -1,7 +1,22 @@
 from types import MappingProxyType
 from app.schemas.domains import StrategicDomain
 
-DOMAINS = MappingProxyType({item.id: item for item in (
+_LABELS_FA = {
+    'organizational_context': 'زمینه سازمانی', 'performance': 'عملکرد', 'market': 'بازار',
+    'resources': 'منابع', 'organizational_brief': 'شرح سازمان', 'audience': 'مخاطبان',
+    'brand_context': 'زمینه برند', 'competitors': 'رقبا', 'pricing': 'قیمت‌گذاری',
+    'brand_health': 'سلامت برند', 'budget': 'بودجه', 'validated_brand_context': 'زمینه تأییدشده برند',
+    'audience_behavior': 'رفتار مخاطبان', 'touchpoints': 'نقاط تماس',
+    'customer_needs': 'نیازهای مشتری', 'portfolio': 'سبد محصولات',
+    'market_opportunities': 'فرصت‌های بازار', 'constraints': 'محدودیت‌ها',
+    'approved_business_strategy': 'استراتژی تأییدشده کسب‌وکار',
+    'approved_brand_strategy': 'استراتژی تأییدشده برند',
+    'personality': 'شخصیت برند', 'visual_assets': 'دارایی‌های بصری', 'usage_contexts': 'زمینه‌های کاربرد',
+}
+
+DOMAINS = MappingProxyType({item.id: item.model_copy(update={'category_labels_fa': {
+    category: _LABELS_FA[category] for category in (*item.required_evidence, *item.optional_evidence)
+}}) for item in (
     StrategicDomain(id='business_strategy', project_path='business', name_fa='استراتژی کسب‌وکار', name_en='Business Strategy', status='contract_only', required_evidence=('organizational_context', 'performance', 'market', 'resources'), reasoning_instructions='Diagnose business problems and compare growth priorities within resource constraints.', downstream_artifacts=('business_strategy',)),
     StrategicDomain(id='brand_strategy', project_path='brand', name_fa='استراتژی برند', name_en='Brand Strategy', status='reference_mvp', required_evidence=('organizational_brief', 'audience', 'brand_context'), optional_evidence=('competitors', 'pricing', 'performance', 'brand_health', 'budget'), capabilities=('lexical_search', 'deterministic_calculation', 'staged_consultation'), reasoning_instructions='Separate facts, assumptions and interpretations; compare positioning alternatives with proof needs and limitations.', downstream_artifacts=('brand_strategy', 'communications_brief', 'design_brief')),
     StrategicDomain(id='integrated_communications', project_path='communications', name_fa='استراتژی ارتباطات یکپارچه', name_en='Integrated Communications Strategy', status='contract_only', required_evidence=('validated_brand_context', 'audience_behavior', 'touchpoints'), reasoning_instructions='Develop message architecture, channel roles and measurement principles.', upstream_artifacts=('brand_strategy_or_validated_equivalent',), downstream_artifacts=('communications_strategy',)),

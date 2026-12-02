@@ -110,9 +110,16 @@ def cancel(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), acc
 @router.post('/analysis-runs/{run_id}/restart', status_code=201)
 def restart(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), access=Depends(local_access)):
     require_scoped_project(session,project_id,access)
-    run = scoped(session,AnalysisRun,project_id,run_id)
-    if run.question_id is not None and run.snapshot_status == 'complete':
-        raise HTTPException(409, 'Start a new run from the strategic question instead')
+    run = session.scalar(select(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.project_id == project_id))
+    if run is None:
+        raise HTTPException(404, 'Scoped record not found')
+    if run.question_id is not None:
+        from app.services.question_runs import restart_question_run
+        from app.services.questions import require_question
+
+        question = require_question(session, project_id, run.question_id, lock=True)
+        return encode(restart_question_run(session, question, run_id, get_settings(), access))
+    session.refresh(run, with_for_update=True)
     if run.status not in {'failed','partial','blocked','cancelled','awaiting_clarification'}:
         raise HTTPException(409,'Run cannot be restarted')
     if run.results.get('restartRequested'):
