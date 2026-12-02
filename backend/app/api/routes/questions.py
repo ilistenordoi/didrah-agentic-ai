@@ -9,8 +9,12 @@ from app.core.principal import AccessContext
 from app.db import get_db
 from app.repositories import questions as repository
 from app.schemas.analysis_run import ContinueAnalysis, QuestionRunRead, QuestionRunStart
-from app.schemas.question import QuestionClarificationRead, QuestionRunHistory, QuestionReadiness, QuestionCreate, QuestionRead, QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate
-from app.services import question_runs
+from app.schemas.question import (
+    QuestionArtifactRead, QuestionClarificationRead, QuestionCreate, QuestionDecisionCreate, QuestionDecisionRead,
+    QuestionEventRead, QuestionRead, QuestionReadiness, QuestionReview, QuestionRunHistory,
+    QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate,
+)
+from app.services import question_decisions, question_runs
 from app.services import questions as service
 
 router = APIRouter(prefix='/projects/{project_id}/questions', tags=['strategic questions'])
@@ -121,3 +125,41 @@ def invalidate_clarification(project_id: UUID, question_id: UUID, clarification_
     require_scoped_project(session, project_id, access)
     question = service.require_question(session, project_id, question_id, lock=True)
     return question_runs.invalidate_clarification(session, question, clarification_id, access)
+
+
+@router.post('/{question_id}/decisions', response_model=QuestionDecisionRead, status_code=201)
+def decide(project_id: UUID, question_id: UUID, data: QuestionDecisionCreate, session: Session = Depends(get_db),
+           access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    decision = question_decisions.decide_question(session, question, data.run_id, data, access)
+    return question_decisions.decision_read(decision, question_decisions.run_numbers(session, question)[decision.run_id],
+                                            question_decisions.current_decision(session, question) is decision)
+
+
+@router.get('/{question_id}/decisions', response_model=list[QuestionDecisionRead])
+def decisions(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+              access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return question_decisions.list_decisions(session, service.require_question(session, project_id, question_id))
+
+
+@router.get('/{question_id}/review', response_model=QuestionReview)
+def review(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+           access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return question_decisions.review(session, service.require_question(session, project_id, question_id))
+
+
+@router.get('/{question_id}/artifacts', response_model=list[QuestionArtifactRead])
+def artifacts(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+              access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return question_decisions.list_artifacts(session, service.require_question(session, project_id, question_id))
+
+
+@router.get('/{question_id}/events', response_model=list[QuestionEventRead])
+def events(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+           access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    return question_decisions.events(session, service.require_question(session, project_id, question_id))

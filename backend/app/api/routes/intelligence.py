@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.db import get_db
 from app.models.analysis_run import AnalysisRun
 from app.models.intelligence import ToolExecution, PersistedAlternative, AnalysisDecision, Artifact, ArtifactVersion, ArtifactDependency, ArtifactEvent
+from app.repositories.analysis_runs import record_run_status
 from app.schemas.project import to_camel
 from app.schemas.intelligence import ToolRequest, DecisionInput, ArtifactInput
 from app.schemas.analysis_run import AnalysisRunCreate
@@ -54,6 +55,14 @@ def alternatives(project_id: UUID, run_id: UUID, session: Session=Depends(get_db
 
 @router.post('/analysis-runs/{run_id}/decisions', status_code=201)
 def decide(project_id: UUID, run_id: UUID, data: DecisionInput, session: Session=Depends(get_db), access=Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    run = session.scalar(select(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.project_id == project_id))
+    if run is not None and run.question_id is not None:
+        from app.services.question_decisions import decide_question
+        from app.services.questions import require_question
+
+        question = require_question(session, project_id, run.question_id, lock=True)
+        return encode(decide_question(session, question, run_id, data, access))
     return encode(record_decision(session,project_id,run_id,data,access))
 
 @router.get('/analysis-decisions')
@@ -96,7 +105,9 @@ def recover(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), ac
     run = scoped(session,AnalysisRun,project_id,run_id)
     if run.status != 'running' or (datetime.now(timezone.utc)-run.updated_at).total_seconds() < get_settings().run_stale_seconds:
         raise HTTPException(409,'Run is not stale')
+    previous = run.status
     run.status='blocked'; run.error_code='interrupted'; run.current_stage='interrupted'
+    record_run_status(session, run, previous, access.actor_id)
     session.commit(); return encode(run)
 
 @router.post('/analysis-runs/{run_id}/cancel')
@@ -105,7 +116,10 @@ def cancel(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), acc
     run = scoped(session,AnalysisRun,project_id,run_id)
     if run.status not in {'pending','running','partial','blocked','awaiting_clarification','awaiting_decision'}:
         raise HTTPException(409,'Run cannot be cancelled')
-    run.status='cancelled'; run.current_stage='cancelled'; session.commit(); return encode(run)
+    previous = run.status
+    run.status='cancelled'; run.current_stage='cancelled'
+    record_run_status(session, run, previous, access.actor_id)
+    session.commit(); return encode(run)
 
 @router.post('/analysis-runs/{run_id}/restart', status_code=201)
 def restart(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), access=Depends(local_access)):

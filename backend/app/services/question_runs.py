@@ -14,6 +14,7 @@ from app.models.document import DocumentExtraction, SourceSegment
 from app.models.question import AnalysisRunSource, QuestionClarification, QuestionEvent
 from app.models.intelligence import SourceVersion
 from app.models.project_file import ProjectFile
+from app.repositories.analysis_runs import record_run_status
 from app.repositories.questions import list_sources
 from app.schemas.analysis_run import AnalysisRunCreate, QuestionRunStart
 from app.schemas.question import QuestionReadiness
@@ -37,9 +38,10 @@ def new_sources(session, question, attachments):
     latest = session.scalar(question_runs(session, question).limit(1))
     if latest is None:
         return [file.id for _, file, _, _ in attachments]
-    versions = set(session.execute(select(AnalysisRunSource.file_id, AnalysisRunSource.source_version_id).where(
+    rows = session.execute(select(AnalysisRunSource.file_id, AnalysisRunSource.source_version_id).where(
         AnalysisRunSource.project_id == question.project_id, AnalysisRunSource.run_id == latest.id,
-    )).tuples())
+    ))
+    versions = {(file_id, version_id) for file_id, version_id in rows}
     return [file.id for _, file, version, _ in attachments
             if version is None or (file.id, version.id) not in versions]
 
@@ -228,8 +230,10 @@ def continue_question_run(session, question, run_id, data, settings, access):
         project_id=question.project_id, question_id=question.id, actor_id=access.actor_id,
         action='clarification_answered', detail={'runId': str(parent.id), 'clarificationId': str(data.clarification_id)},
     ))
+    previous_status = parent.status
     parent.status = 'continued'
     parent.current_stage = 'continued'
+    record_run_status(session, parent, previous_status, access.actor_id)
     session.flush()
     return start_question_run(session, question, settings, access, QuestionRunStart(
         adaptive=True, calculation_request=parent.results.get('input', {}).get('calculation_request'),
@@ -241,8 +245,10 @@ def restart_question_run(session, question, run_id, settings, access):
     if parent.status not in {'failed', 'partial', 'blocked', 'cancelled', 'awaiting_clarification'}:
         raise HTTPException(409, 'Run cannot be restarted')
     data = parent.results.get('input', {})
+    previous_status = parent.status
     parent.status = 'continued'
     parent.current_stage = 'continued'
+    record_run_status(session, parent, previous_status, access.actor_id)
     session.flush()
     return start_question_run(session, question, settings, access, QuestionRunStart(
         reason='retry', adaptive=data.get('adaptive', False), calculation_request=data.get('calculation_request'),

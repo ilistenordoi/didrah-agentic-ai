@@ -1,5 +1,6 @@
 from sqlalchemy import select
 from app.models.analysis_run import AnalysisRun
+from app.models.question import QuestionEvent
 
 TRANSITIONS = {
     'pending': {'running', 'cancelled'},
@@ -22,6 +23,15 @@ class RunStopped(Exception):
     pass
 
 
+def record_run_status(session, run, previous, actor_id='system'):
+    if getattr(run, 'question_id', None) is not None and previous != run.status:
+        session.add(QuestionEvent(
+            project_id=run.project_id, question_id=run.question_id, actor_id=actor_id,
+            action='run_status_changed',
+            detail={'runId': str(run.id), 'oldStatus': previous, 'status': run.status, 'stage': run.current_stage},
+        ))
+
+
 def transition(session, run, status, stage, *, results=None, error_code=None):
     session.refresh(run, with_for_update=True)
     if run.status == 'cancelled' or run.error_code == 'interrupted':
@@ -30,7 +40,9 @@ def transition(session, run, status, stage, *, results=None, error_code=None):
         raise ValueError('Illegal analysis run transition')
     if status == run.status and status != 'running':
         raise ValueError('Terminal analysis run cannot be rewritten')
+    previous = run.status
     run.status, run.current_stage, run.error_code = status, stage, error_code
+    record_run_status(session, run, previous)
     if results is not None:
         run.results = results
     session.commit()

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, computed_field, field_validator, model_validator
 
+from app.schemas.intelligence import DecisionInput
 from app.schemas.project import ProjectFileRead, ProjectSchema
 from app.services.domains import DOMAINS
 
@@ -151,3 +152,55 @@ class QuestionClarificationRead(ProjectSchema):
     actor_id: str
     answered_at: datetime
     still_valid: bool
+
+
+class QuestionDecisionCreate(DecisionInput):
+    run_id: UUID
+
+
+class QuestionDecisionRead(ProjectSchema):
+    id: UUID
+    project_id: UUID
+    question_id: UUID
+    run_id: UUID
+    run_number: int
+    alternative_id: UUID | None
+    alternative_title: str | None
+    domain_id: str
+    actor_id: str
+    content: dict[str, Any]
+    approval_state: str
+    created_at: datetime
+    superseded_by_id: UUID | None
+    superseded_at: datetime | None
+    is_current: bool
+
+
+class QuestionReview(ProjectSchema):
+    new_sources: list[UUID]
+    upstream_changed: bool
+    newer_run_than_decision: bool
+    needs_review: bool
+
+
+class QuestionArtifactRead(ProjectSchema):
+    id: UUID
+    artifact_id: UUID
+    decision_id: UUID
+    run_id: UUID
+    artifact_type: str
+    version: int
+    state: str
+    actor_id: str
+    created_at: datetime
+    content: dict[str, Any]
+    provenance: dict[str, Any]
+
+
+class QuestionEventRead(ProjectSchema):
+    id: UUID
+    kind: Literal['question', 'run', 'artifact']
+    action: str
+    actor_id: str | None
+    detail: dict[str, Any]
+    created_at: datetime

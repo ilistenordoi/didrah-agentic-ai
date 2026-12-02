@@ -15,7 +15,7 @@ def scoped(session, model, project_id, record_id):
     return record
 
 
-def record_decision(session, project_id, run_id, data, access):
+def record_decision(session, project_id, run_id, data, access, *, commit=True):
     require_scoped_project(session,project_id,access)
     run = scoped(session,AnalysisRun,project_id,run_id)
     response = run.results.get('response',{})
@@ -35,8 +35,11 @@ def record_decision(session, project_id, run_id, data, access):
     session.add(decision)
     run.status = 'completed'
     run.current_stage = 'human_decision'
-    session.commit()
-    session.refresh(decision)
+    if commit:
+        session.commit()
+        session.refresh(decision)
+    else:
+        session.flush()
     return decision
 
 
