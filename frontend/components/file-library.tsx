@@ -45,6 +45,23 @@ export function FileLibrary({ projectId }: { projectId: string }) {
   const [processingFile, setProcessingFile] = useState<string | null>(null);
   const [processingError, setProcessingError] = useState('');
 
+  const [readiness, setReadiness] = useState<Record<string, { status: 'loading' | 'error' | 'ready'; text: string }>>({});
+
+  async function inspectReadiness(fileId: string) {
+    const update = (status: 'loading' | 'error' | 'ready', text: string) =>
+      setReadiness(previous => ({ ...previous, [fileId]: { status, text } }));
+    update('loading', 'در حال بررسی آمادگی داده…');
+    try {
+      const report = await projectFileApi.readiness(projectId, fileId);
+      const tables = report.tableCount.toLocaleString('fa-IR');
+      update('ready', report.status === 'clarification_required'
+        ? `${tables} جدول یافت شد؛ ابهام منبع باید پیش از محاسبه برطرف شود.`
+        : `${tables} جدول یافت شد؛ آمادگی ساختاری مشروط است و تعریف شاخص‌ها باید جداگانه بررسی شود.`);
+    } catch (error) {
+      update('error', error instanceof DidrahApiError ? error.message : 'بررسی آمادگی انجام نشد. دوباره تلاش کنید.');
+    }
+  }
+
   async function inspectFile(file: ProjectFile, process: boolean) {
     if (processingFile) return;
     setProcessingFile(file.id);
@@ -166,6 +183,11 @@ export function FileLibrary({ projectId }: { projectId: string }) {
           {['csv','xlsx'].includes(file.fileType) && <div className="file-actions">
             <button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, true)}>{file.status === 'processed' ? 'بررسی مجدد ساختار داده' : 'بررسی ساختار داده'}</button>
             {file.status === 'processed' && <button className="secondary-button" type="button" disabled={!!processingFile} onClick={() => inspectFile(file, false)}>نمایش خلاصه ساختار</button>}
+          </div>}
+          {['csv','xlsx'].includes(file.fileType) && isBackendModeEnabled && <div className="file-actions">
+            <button type="button" className="secondary-button" disabled={readiness[file.id]?.status === 'loading'}
+              onClick={() => inspectReadiness(file.id)}>{readiness[file.id]?.status === 'error' ? 'تلاش دوباره برای بررسی آمادگی' : 'بررسی آمادگی برای تحلیل'}</button>
+            {readiness[file.id] && <p className="field-hint" role={readiness[file.id].status === 'error' ? 'alert' : 'status'}>{readiness[file.id].text}</p>}
           </div>}
           {['pdf', 'txt', 'md'].includes(file.fileType) && <DocumentExtractionPanel projectId={projectId} fileId={file.id} fileType={file.fileType} />}
           {summaries[file.id] && <div className="dataset-summaries">{summaries[file.id].map(dataset => <details key={dataset.id}>

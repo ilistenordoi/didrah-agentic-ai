@@ -1,13 +1,17 @@
 export const workspaceStages = [
-  { id: 'issue', label: 'مسئله راهبردی' },
-  { id: 'evidence', label: 'داده و شواهد' },
-  { id: 'consultation', label: 'مشاوره و تحلیل' },
-  { id: 'decision', label: 'تصمیم مدیر' },
+  { id: 'issue', label: 'تعریف مسئله' },
+  { id: 'evidence', label: 'منابع داده' },
+  { id: 'consultation', label: 'یافته‌ها' },
+  { id: 'alternatives', label: 'گزینه‌ها' },
+  { id: 'decision', label: 'ثبت تصمیم' },
+  { id: 'history', label: 'خروجی‌ها و تاریخچه' },
 ] as const;
 
 export type WorkspaceStageId = (typeof workspaceStages)[number]['id'];
 
-export function initialWorkspaceStage(question: string): WorkspaceStageId {
+export function initialWorkspaceStage(question: string, urlStage?: string | null): WorkspaceStageId {
+  const stage = workspaceStages.find(item => item.id === urlStage);
+  if (stage) return stage.id;
   return question.trim() ? 'consultation' : 'issue';
 }
 
@@ -19,4 +23,13 @@ export function keyboardWorkspaceStage(current: WorkspaceStageId, key: string): 
   if (key === 'ArrowLeft') return workspaceStages[(index + 1) % workspaceStages.length].id;
   if (key === 'ArrowRight') return workspaceStages[(index - 1 + workspaceStages.length) % workspaceStages.length].id;
   return null;
+}
+
+export function analysisStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    pending: 'در انتظار اجرا', running: 'در حال اجرا', awaiting_clarification: 'نیازمند اطلاعات تکمیلی',
+    awaiting_decision: 'آماده بررسی مدیر', partial: 'تحلیل ناقص', blocked: 'تحلیل متوقف شده',
+    completed: 'تصمیم ثبت شده', failed: 'خطا در اجرای تحلیل', cancelled: 'تحلیل لغو شده',
+  };
+  return labels[status] ?? 'وضعیت تحلیل نامشخص';
 }

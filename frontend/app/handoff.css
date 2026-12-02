@@ -1,0 +1,109 @@
+@font-face {
+  font-family: Vazirmatn;
+  src: url('/fonts/vazirmatn.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+html[data-theme="dark"] { color-scheme: dark; }
+body .handoff-shell {
+  --font-ui: Vazirmatn, Tahoma, system-ui, sans-serif;
+  --brand-navy: var(--ai-strong);
+  --brand-deep: var(--ai);
+  --brand-blue: var(--ai);
+  --brand-tech: var(--ai);
+  --brand-ice: var(--ai-soft);
+  --brand-bg: var(--surface-canvas);
+  --green: var(--ai);
+  --green-dark: var(--ai-strong);
+  --ink-soft: var(--ink-2);
+  --workspace-text: var(--ink);
+  --workspace-muted: var(--ink-muted);
+  --workspace-divider: var(--line);
+  --workspace-soft: var(--surface-field);
+  min-height: 100dvh;
+  background: var(--surface-canvas);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+}
+.handoff-header { border-block-end: 1px solid var(--line); background: var(--surface-card); }
+.handoff-header-inner {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+.handoff-brand { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 24px; font-weight: 800; }
+.handoff-main-nav { display: flex; min-width: 0; gap: 4px; overflow-x: auto; }
+.handoff-main-nav a { display: flex; align-items: center; min-height: 44px; padding-inline: 12px; white-space: nowrap; border-radius: 10px; }
+.handoff-main-nav a:hover { background: var(--surface-field); }
+.handoff-main-nav [aria-current] { color: var(--ai); background: var(--ai-soft); font-weight: 700; }
+.handoff-header-actions { margin-inline-start: auto; display: flex; gap: 8px; align-items: center; }
+.handoff-theme, .handoff-access > summary { min-height: 44px; padding-inline: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-card); color: var(--ink); cursor: pointer; }
+.handoff-access { position: relative; }
+.handoff-access > summary { display: flex; align-items: center; }
+.handoff-access form { position: absolute; z-index: 25; inset-inline-end: 0; min-width: 210px; padding: 12px; border: 1px solid var(--line); background: var(--surface-overlay); border-radius: 10px; }
+.handoff-access input { display: block; inline-size: 100%; margin-block: 4px 8px; }
+.handoff-main { width: min(100%, 1440px); margin-inline: auto; padding: 24px clamp(12px, 2vw, 28px) 36px; }
+.handoff-shell :focus-visible { outline: 2px solid var(--ai); outline-offset: 3px; }
+.handoff-shell .primary-button { background: var(--ai); color: var(--ink-on-accent); border-color: var(--ai); min-height: 44px; }
+.handoff-shell .secondary-button { background: var(--surface-card); color: var(--ink); border-color: var(--line-strong); min-height: 44px; }
+.handoff-shell :is(input,textarea,select):not([type=checkbox],[type=radio],[type=file]) { background: var(--surface-field); color: var(--ink); border-color: var(--line-strong); }
+.handoff-shell :is(input,textarea)::placeholder { color: var(--ink-muted); }
+.handoff-shell .project-workspace { --workspace-text: var(--ink); --workspace-muted: var(--ink-muted); --workspace-divider: var(--line); --workspace-soft: var(--surface-field); }
+.desk-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px; }
+.desk-heading p { color: var(--ink-muted); margin: 0; }
+.desk-heading h1 { margin: 4px 0 0; font-size: clamp(24px, 3vw, 32px); line-height: 1.5; }
+.dashboard-page .dashboard-main-grid { margin-block: 0; }
+.dossier-layout { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 20px; align-items: start; }
+.project-workspace .workspace-tabs {
+  flex-direction: column; border: 0; border-inline-end: 1px solid var(--line); border-radius: 0; background: transparent; padding: 4px 0 4px 12px;
+}
+.project-workspace .workspace-tab {
+  justify-content: flex-start; min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); font-size: 14px;
+}
+.project-workspace .workspace-tab:hover, .project-workspace .workspace-tab-active { background: var(--ai-soft); color: var(--ai); }
+.dossier-tab-marker { border: 1px solid currentColor; border-radius: 50%; width: 10px; height: 10px; }
+.workspace-tab-active .dossier-tab-marker { background: currentColor; }
+.project-workspace .workspace-canvas { border: 1px solid var(--line); border-radius: 14px; background: var(--surface-card); }
+.project-workspace .workspace-canvas > .workspace-stage-panel { padding: clamp(14px, 2vw, 24px); }
+.project-workspace .workspace-question { border-color: var(--ai); }
+.project-workspace .workspace-assistant, .project-workspace .assistant-drawer { background: var(--surface-field); }
+.project-workspace :is(.assistant-status, .workspace-assistant > summary) { color: var(--ai); }
+.handoff-shell :is(.project-workspace-info summary, .project-workspace-info dl, .workspace-project-status, .assistant-close, .assistant-composer,
+  .dashboard-card, .metric-card, .analytics-empty-card, .dashboard-refresh, .business-kpi-card, .business-chart-card, .business-insight-card,
+  .panel, .consult-evidence-card, .consult-alternative, .saved-decision-list li, .decision-choice, .project-row, .dashboard-decision-list li,
+  .file-details, .document-method, .issue-missing-state, .empty-state, .data-state) {
+  background: var(--surface-card); border-color: var(--line); color: var(--ink); box-shadow: none;
+}
+.handoff-shell :is(.dashboard-kicker, .field-hint, .metric-card small, .metric-card article, .section-kicker, .consult-matched-terms,
+  .consult-evidence-heading div > span, .saved-decision-list small, .file-detail-meta, .file-entry .file-main small, .file-expand-label) { color: var(--ink-muted); }
+.handoff-shell :is(.consult-advisory, .consult-caveat, .consult-quality, .dataset-warning, .extraction-caveat) {
+  background: var(--attention-soft); color: var(--attention); border-color: var(--line);
+}
+.handoff-shell :is(.form-error, .error-state) { background: var(--danger-soft); color: var(--danger); }
+.handoff-shell :is(.verified-calculation, .verified-calculation dl > div) { background: var(--verified-soft); color: var(--verified); border-color: var(--line); }
+.handoff-shell :is(.manager-decision-form, .consult-saved-notice) { background: var(--human-soft); color: var(--human); border-color: var(--line); }
+.handoff-shell .manager-decision-form .primary-button { background: var(--human); border-color: var(--human); }
+.handoff-shell :is(.consult-assessment, .consult-empty-evidence, .consult-evidence-card blockquote, .consult-dataset-meta span) {
+  background: var(--surface-field); color: var(--ink-2); border-color: var(--line-strong);
+}
+.handoff-shell .workspace-stage-panel > .panel { background: transparent; }
+@media (max-width: 1100px) {
+  .project-workspace .workspace-canvas:has(> .workspace-assistant),
+  .project-workspace .workspace-canvas:has(> .workspace-assistant[open]) { grid-template-columns: minmax(0,1fr); grid-template-rows: auto 1fr; }
+  .project-workspace .workspace-canvas > .workspace-stage-panel { grid-area: 2 / 1; }
+  .project-workspace .workspace-assistant { grid-area: 1 / 1; }
+}
+@media (max-width: 760px) {
+  .handoff-header-inner { padding-inline: 12px; gap: 4px 12px; }
+  .handoff-main-nav { order: 2; width: 100%; }
+  .dossier-layout { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .project-workspace .workspace-tabs { flex-direction: row; border-inline-end: 0; padding: 0 0 4px; }
+}
+.project-workspace .assistant-status[data-tone="attention"] { color: var(--attention); }
+.project-workspace .assistant-status[data-tone="danger"] { color: var(--danger); }

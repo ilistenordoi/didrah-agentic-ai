@@ -245,3 +245,15 @@ test('continuation posts manager response to the originating run', async () => {
   const result = await api.continueRun(projectId, 'origin', 'clarification', 'Confirmed');
   assert.equal(result.originRunId, 'origin');
 });
+
+test('artifact history validates project scope and integer version', async () => {
+  const scope = 'project-a';
+  const record = { projectId: scope, id: 'artifact-a', artifactType: 'brand_strategy', currentVersion: 2 };
+  const api = createStrategyApi('http://example.test/api/v1', async url => {
+    assert.match(url, /\/projects\/project-a\/artifacts$/);
+    return Response.json([record]);
+  });
+  assert.deepEqual(await api.listArtifacts(scope), [{ id: 'artifact-a', type: 'brand_strategy', version: 2 }]);
+  record.projectId = 'other-project';
+  await assert.rejects(api.listArtifacts(scope), { code: 'invalid_response' });
+});

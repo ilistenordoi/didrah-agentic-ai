@@ -64,12 +64,12 @@ export function DashboardBusinessOverview({ demoMode, onDemoModeChange }: { demo
       <div><span className="dashboard-kicker">عملکرد راهبردی</span><h2 id="business-overview-title">شاخص‌ها و بینش‌های برند</h2><p>شاخص‌های سازمانی از اطلاعاتی که در دسترس داشبورد است نمایش داده می‌شوند.</p></div>
       {dashboardDemoModeAvailable && <label className="dashboard-mode-toggle">
         <span>حالت داده</span><span className="dashboard-mode-choice">واقعی</span>
-        <input type="checkbox" role="switch" checked={demoMode} onChange={event => onDemoModeChange(event.target.checked)} aria-label="فعال‌سازی حالت داده‌های نمایشی" aria-checked={demoMode}/>
+        <input type="checkbox" role="switch" checked={demoMode} onChange={event => onDemoModeChange(event.target.checked)} aria-label="فعال‌سازی حالت داده نمونه" aria-checked={demoMode}/>
         <span className="dashboard-mode-choice">نمایشی</span>
       </label>}
     </div>
     {demoMode ? <div className="business-demo-content">
-      <div className="demo-mode-banner"><span className="demo-mode-badge">داده‌های نمایشی</span><p>اعداد، نمودارها و یادداشت‌های زیر کاملاً فرضی‌اند؛ به پروژه یا API ارسال یا در آن ذخیره نمی‌شوند.</p></div>
+      <div className="demo-mode-banner"><span className="demo-mode-badge">داده نمونه</span><p>اعداد، نمودارها و یادداشت‌های زیر کاملاً فرضی‌اند؛ به پروژه یا API ارسال یا در آن ذخیره نمی‌شوند.</p></div>
       <div className="business-kpi-grid">{dashboardDemoData.kpis.map(item => <KpiCard item={item} key={item.id}/>)}</div>
       <div className="business-chart-grid">{dashboardDemoData.trends.map(item => <TrendChart series={item} key={item.id}/>)}{dashboardDemoData.categories.map(item => <CategoryChart series={item} key={item.id}/>)}</div>
       <div className="business-insight-grid">{dashboardDemoData.insights.map(insight => <article className={`business-insight-card business-insight-${insight.type}`} key={insight.id}><span>{insight.type === 'finding' ? 'یافته اصلی · نمایشی' : 'محدودیت داده'}</span><h3>{insight.title}</h3><p>{insight.text}</p><small>منبع نمونه: {insight.sourceLabel}</small></article>)}</div>

@@ -236,6 +236,7 @@ export interface PersistentRun {
   question: string;
   status: string;
   response: StrategyConsultation | null;
+  errorCode: string | null;
   clarificationId: string | null;
   originRunId: string | null;
   investigation: { clarification: string | null; steps: { tool?: string; status: string; code?: string }[];
@@ -268,6 +269,7 @@ function readRun(value: unknown, projectId: string): PersistentRun {
   const clarification = value.results.clarificationRequest;
   const continuation = value.results.continuation;
   return { id: value.id, question: value.question, status: value.status, investigation: summary,
+    errorCode: isString(value.errorCode) ? value.errorCode : null,
     clarificationId: isObject(clarification) && isString(clarification.id) ? clarification.id : null,
     originRunId: isObject(continuation) && isString(continuation.originRunId) ? continuation.originRunId : null,
     response: isObject(response) && 'completenessStatus' in response ? parseStrategyConsultation(response, projectId) : null };
@@ -288,11 +290,26 @@ export function createStrategyApi(baseUrl: string, fetcher: typeof fetch = fetch
       }), projectId);
     },
     async reopenRun(projectId: string) {
-      const items = await request<unknown>(runs(projectId) + '?limit=1');
+      const items = await request<unknown>(runs(projectId) + '?limit=1', undefined, 12000);
       if (!Array.isArray(items)) return invalidResponse();
       if (!items.length) return null;
       const run = readRun(items[0], projectId);
       return run;
+    },
+    async listRuns(projectId: string) {
+      const items = await request<unknown>(runs(projectId) + '?limit=20', undefined, 12000);
+      if (!Array.isArray(items)) return invalidResponse();
+      return items.map(item => readRun(item, projectId));
+    },
+    async listArtifacts(projectId: string) {
+      const items = await request<unknown>('projects/' + encodeURIComponent(projectId) + '/artifacts', undefined, 12000);
+      if (!Array.isArray(items)) return invalidResponse();
+      return items.map(item => {
+        if (!isObject(item) || item.projectId !== projectId || !isString(item.id) ||
+            !isString(item.artifactType) || typeof item.currentVersion !== 'number' ||
+            !Number.isInteger(item.currentVersion) || item.currentVersion < 1) return invalidResponse();
+        return { id: item.id, type: item.artifactType, version: item.currentVersion };
+      });
     },
     async saveRunDecision(projectId: string, runId: string, choice: number | 'custom', decision: string, rationale: string) {
       const path = runs(projectId) + '/' + encodeURIComponent(runId);

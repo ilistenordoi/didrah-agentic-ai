@@ -108,3 +108,15 @@ test('OCR uses distinct project-file method routes', async () => {
   assert.equal(calls[1].url, `http://localhost:8000/api/v1/projects/${projectId}/files/${projectFile.id}/extract?method=ocr`);
   assert.equal(calls[1].method, 'POST');
 });
+
+test('readiness inspection accepts only the requested project and file', async () => {
+  const report = { projectId, fileId: projectFile.id, status: 'qualified', tables: [{}] };
+  const api = createProjectFileApi('http://example.test/api/v1', async (url, init) => {
+    assert.equal(url, `http://example.test/api/v1/projects/${projectId}/files/${projectFile.id}/readiness`);
+    assert.equal(init.method, 'POST');
+    return jsonResponse(report);
+  });
+  assert.deepEqual(await api.readiness(projectId, projectFile.id), { status: 'qualified', tableCount: 1 });
+  report.projectId = 'different-project';
+  await assert.rejects(api.readiness(projectId, projectFile.id), { code: 'invalid_response' });
+});

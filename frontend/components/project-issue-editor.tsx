@@ -35,12 +35,12 @@ export function ProjectIssueEditor({ project, onUpdated }: { project: Project; o
     ? 'شرح مسئله با نام پروژه یکسان است؛ نام پروژه به‌تنهایی شرح مسئله راهبردی محسوب نمی‌شود.'
     : 'شرح مسئله راهبردی هنوز ثبت نشده است. نام پروژه فقط برای شناسایی پرونده است.';
 
-  return <section className="panel issue-detail" aria-labelledby="project-issue-title">
-    <div className="section-heading"><div><span className="section-kicker">شرح اولیه</span><h3 id="project-issue-title">مسئله ثبت‌شده</h3></div>
-      {!editing && <button className="secondary-button" type="button" onClick={() => { setDescription(project.issueDescription ?? ''); setError(''); setEditing(true); }}>{state === 'described' ? 'ویرایش شرح مسئله' : 'افزودن شرح مسئله'}</button>}
+  return <section className="issue-detail" aria-labelledby="project-issue-title">
+    <div className="section-heading"><div><h2 id="project-issue-title">مسئله استراتژیک</h2></div>
+      {!editing && <button className="secondary-button" type="button" onClick={() => { setDescription(project.issueDescription ?? ''); setError(''); setEditing(true); }}>{state === 'described' ? 'ویرایش مسئله' : 'افزودن شرح مسئله'}</button>}
     </div>
     {state !== 'described' && !editing && <div className="issue-missing-state"><p>{explanation}</p></div>}
-    {state === 'described' && !editing && <p className="issue-quote" dir="auto">{project.issueDescription}</p>}
+    {state === 'described' && !editing && <p className="workspace-question" dir="auto">{project.issueDescription}</p>}
     {editing && <form className="issue-edit-form" onSubmit={save} noValidate>
       <label htmlFor="project-issue-description">شرح مسئله راهبردی</label>
       <p className="field-hint" id="project-issue-help">شرح باید مسئله یا تصمیم را توصیف کند، نه فقط نام پروژه را.</p>

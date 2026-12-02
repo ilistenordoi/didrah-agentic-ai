@@ -12,7 +12,8 @@ import {
   type StrategyConsultation as ConsultationResult,
 } from '@/lib/strategy-api';
 import { clearPendingQuestion, getPendingQuestion, subscribePendingQuestion } from '@/lib/question-handoff';
-import type { WorkspaceStageId } from '@/lib/workspace-navigation';
+import { analysisStatusLabel, type WorkspaceStageId } from '@/lib/workspace-navigation';
+import { ContextualAssistant } from './contextual-assistant';
 
 const strategyApi = createStrategyApi(projectApiBaseUrl);
 type DecisionListState =
@@ -41,7 +42,7 @@ function warningText(code: string): string {
 function omittedFieldLabel(field: string): string {
   const labels: Record<string, string> = {
     strategic_assessment: 'ارزیابی راهبردی',
-    evidence_assessment: 'ارزیابی کفایت شواهد', contradictions: 'تعارض‌ها',
+    evidence_assessment: 'ارزیابی کفایت پشتوانه', contradictions: 'تعارض‌ها',
     evidence_source_ids: 'انتخاب منابع', inferences: 'برداشت‌ها و استنباط‌ها',
     alternatives: 'گزینه‌های راهبردی', assumptions: 'فرض‌ها',
     missing_information: 'اطلاعات موردنیاز', limitations: 'محدودیت‌ها',
@@ -91,7 +92,7 @@ function EvidenceCard({ source }: { source: ConsultationResult['evidence'][numbe
       </div>
       <span className="consult-quality">{qualityStatus(source.qualityStatus)}</span>
     </div>
-    <p className="consult-source-id">شناسه منبع: <code dir="ltr">{source.sourceId}</code></p>
+    <details className="consult-source-id"><summary>شناسه منبع</summary><code dir="ltr">{source.sourceId}</code></details>
     {!isDataset && source.excerpt && <blockquote dir="auto">{source.excerpt}</blockquote>}
     {isDataset && <div className="consult-dataset-meta">
       <span>{source.rowCount === null ? 'تعداد ردیف نامشخص' : `${source.rowCount} ردیف`}</span>
@@ -117,12 +118,14 @@ function EvidenceCard({ source }: { source: ConsultationResult['evidence'][numbe
 export function StrategyConsultation({
   projectId,
   activeStage,
+  onStageChange,
   onQuestionInteraction,
   questionDraft,
   onQuestionDraftChange,
 }: {
   projectId: string;
   activeStage: WorkspaceStageId;
+  onStageChange: (stage: WorkspaceStageId) => void;
   onQuestionInteraction: () => void;
   questionDraft: string | null;
   onQuestionDraftChange: (question: string) => void;
@@ -137,10 +140,14 @@ export function StrategyConsultation({
   const [clarificationAnswer, setClarificationAnswer] = useState('');
   const [adaptive, setAdaptive] = useState(false);
   const [run, setRun] = useState<PersistentRun | null>(null);
+  const [history, setHistory] = useState<{ runs: PersistentRun[]; artifacts: Awaited<ReturnType<typeof strategyApi.listArtifacts>>; notice: string } | null>(null);
+  const [historyReload, setHistoryReload] = useState(0);
   const [calculationEvidence, setCalculationEvidence] = useState<CalculationEvidence | null>(null);
   const [consultationError, setConsultationError] = useState('');
   const [isConsulting, setIsConsulting] = useState(false);
   const consultLock = useRef(false);
+  const runInteracted = useRef(false);
+  const assistantPanel = useRef<HTMLDetailsElement>(null);
   const [decisionList, setDecisionList] = useState<DecisionListState>(
     () => isBackendModeEnabled ? { status: 'loading' } : { status: 'ready', decisions: [] },
   );
@@ -166,6 +173,50 @@ export function StrategyConsultation({
     return () => { active = false; };
   }, [projectId, decisionReload]);
 
+  useEffect(() => {
+    if (activeStage !== 'history' || !isBackendModeEnabled) return;
+    let active = true;
+    Promise.allSettled([strategyApi.listRuns(projectId), strategyApi.listArtifacts(projectId)]).then(([runs, artifacts]) => {
+      if (!active) return;
+      setHistory({
+        runs: runs.status === 'fulfilled' ? runs.value : [],
+        artifacts: artifacts.status === 'fulfilled' ? artifacts.value : [],
+        notice: [
+          runs.status === 'rejected' ? errorText(runs.reason, 'دریافت تاریخچه تحلیل انجام نشد.') : '',
+          artifacts.status === 'rejected' ? errorText(artifacts.reason, 'دریافت خروجی‌های نسخه‌دار انجام نشد.') : '',
+        ].filter(Boolean).join(' '),
+      });
+    });
+    return () => { active = false; };
+  }, [activeStage, projectId, historyReload]);
+
+  function showRun(saved: PersistentRun) {
+    runInteracted.current = true;
+    setRun(saved);
+    setClarificationAnswer('');
+    setChoice('');
+    setCustomDecision('');
+    setRationale('');
+    setDecisionError('');
+    setDecisionSavedNotice('');
+    setConsultation(saved.response);
+    setCalculationEvidence(saved.response?.calculationEvidence ?? null);
+  }
+
+  useEffect(() => {
+    if (!isBackendModeEnabled) return;
+    let active = true;
+    strategyApi.reopenRun(projectId).then(saved => {
+      if (!active || !saved || runInteracted.current || consultLock.current) return;
+      setRun(current => current ?? saved);
+      setConsultation(current => current ?? saved.response);
+      setCalculationEvidence(current => current ?? saved.response?.calculationEvidence ?? null);
+    }).catch(() => {
+      // The visible recovery action retries the read and displays the API error.
+    });
+    return () => { active = false; };
+  }, [projectId]);
+
   async function reopenAnalysis() {
     if (consultLock.current) return;
     consultLock.current = true;
@@ -177,12 +228,8 @@ export function StrategyConsultation({
         setConsultationError('هنوز تحلیلی ثبت نشده است.');
         return;
       }
-      setRun(saved);
-      setChoice('');
-      setConsultation(saved.response);
-      setCalculationEvidence(saved.response?.calculationEvidence ?? null);
-      onQuestionDraftChange(saved.question);
-      if (!saved.response && !saved.investigation?.clarification) setConsultationError('نتیجه کامل برای این تحلیل ثبت نشده است (' + saved.status + ').');
+      showRun(saved);
+      if (!saved.response && !saved.investigation?.clarification) setConsultationError('نتیجه کامل برای این تحلیل ثبت نشده است (' + analysisStatusLabel(saved.status) + ').');
     } catch (error) {
       setConsultationError(errorText(error, 'بازکردن تحلیل ذخیره شده انجام نشد.'));
     } finally {
@@ -200,7 +247,7 @@ export function StrategyConsultation({
       return;
     }
     if (!isBackendModeEnabled) {
-      setConsultationError('اتصال backend برای مشاوره راهبردی تنظیم نشده است.');
+      setConsultationError('اتصال به سرویس دیدراه برای مشاوره راهبردی تنظیم نشده است.');
       return;
     }
     consultLock.current = true;
@@ -213,12 +260,13 @@ export function StrategyConsultation({
     try {
       setCalculationEvidence(null);
       setRun(null);
+      runInteracted.current = true;
       const saved = await strategyApi.startRun(projectId, question.trim(), adaptive);
       setRun(saved);
       const response = saved.response;
       if (!response) {
         if (saved.investigation?.clarification) return;
-        setConsultationError('نتیجه کامل برای این تحلیل ثبت نشده است (' + saved.status + ').');
+        setConsultationError('نتیجه کامل برای این تحلیل ثبت نشده است (' + analysisStatusLabel(saved.status) + ').');
         return;
       }
       setConsultation(response);
@@ -226,7 +274,7 @@ export function StrategyConsultation({
       onQuestionDraftChange(question.trim());
       clearPendingQuestion(projectId);
     } catch (error) {
-      setConsultationError(errorText(error, 'مشاوره راهبردی انجام نشد. اتصال backend را بررسی و دوباره تلاش کنید.'));
+      setConsultationError(errorText(error, 'مشاوره راهبردی انجام نشد. اتصال به سرویس دیدراه را بررسی و دوباره تلاش کنید.'));
     } finally {
       consultLock.current = false;
       setIsConsulting(false);
@@ -278,12 +326,12 @@ export function StrategyConsultation({
       await strategyApi.saveRunDecision(projectId, run.id, choice, customDecision.trim(), rationale.trim());
       setRun({ ...run, status: 'completed' });
       setDecisionReload(value => value + 1);
-      setDecisionSavedNotice('تصمیم شما با موفقیت در backend ثبت شد.');
+      setDecisionSavedNotice('تصمیم شما با موفقیت در دیدراه ثبت شد.');
       setChoice('');
       setCustomDecision('');
       setRationale('');
     } catch (error) {
-      setDecisionError(errorText(error, 'تصمیم ذخیره نشد. اتصال backend را بررسی و دوباره تلاش کنید.'));
+      setDecisionError(errorText(error, 'تصمیم ذخیره نشد. اتصال به سرویس دیدراه را بررسی و دوباره تلاش کنید.'));
     } finally {
       saveLock.current = false;
       setIsSaving(false);
@@ -291,44 +339,42 @@ export function StrategyConsultation({
   }
 
   return <>
-  <section className="panel strategy-consultation" role="tabpanel" tabIndex={0} id={`workspace-panel-consultation-${projectId}`} aria-labelledby={`workspace-tab-consultation-${projectId}`} hidden={activeStage !== 'consultation'}>
-    <div className="section-heading">
-      <div><span className="section-kicker">پشتیبانی تصمیم · مسیر MVP</span><h2 id="strategy-consult-title">مشاوره راهبردی برند</h2></div>
-      <span className="badge mvp-badge">مشاوره AI</span>
-    </div>
-    <p className="consult-advisory">خروجی مشاوره برای بررسی و تصمیم‌سازی است؛ تصمیم نهایی را شما به‌عنوان مدیر می‌گیرید.</p>
-    {!isBackendModeEnabled && <div className="data-state error-state" role="status">برای استفاده از مشاوره و ثبت تصمیم، اتصال backend را در تنظیمات محلی frontend فعال کنید.</div>}
-    <button className="secondary-button" type="button" onClick={reopenAnalysis}
-      disabled={!isBackendModeEnabled || isConsulting || isSaving}>بازکردن آخرین تحلیل</button>
-    <form className="consult-question-form" onSubmit={submitConsultation}>
+  <ContextualAssistant panel={assistantPanel} handoff={pendingQuestion} context={{ projectId, stage: activeStage,
+    status: isConsulting ? 'در انتظار پاسخ بررسی' : run ? analysisStatusLabel(run.status) : 'آماده دریافت پرسش',
+    tone: isConsulting ? 'normal' : run?.status === 'failed' ? 'danger'
+      : run && ['partial', 'blocked', 'awaiting_clarification'].includes(run.status) ? 'attention' : 'normal' }}
+    composer={<form className="consult-question-form assistant-composer" onSubmit={submitConsultation}>
       <label htmlFor={`strategy-question-${projectId}`}>پرسش راهبردی برند</label>
-      <p className="field-hint" id={`strategy-question-hint-${projectId}`}>تحلیل در پروژه ذخیره می‌شود. برای بازیابی پس از تازه‌سازی، آخرین تحلیل را باز کنید.</p>
       <textarea
         id={`strategy-question-${projectId}`}
+        dir="auto"
         value={question}
         onChange={event => { onQuestionInteraction(); onQuestionDraftChange(event.target.value); clearPendingQuestion(projectId); }}
-        placeholder="مثلاً: برای بهبود اعتماد مشتریان به برند، چه گزینه‌هایی را باید بررسی کنیم؟"
+        placeholder="مسئله یا پرسش خود را بنویسید…"
         maxLength={2000}
-        rows={4}
+        rows={3}
         disabled={!isBackendModeEnabled || isConsulting}
-        aria-describedby={`strategy-question-hint-${projectId}`}
-        aria-invalid={consultationError.includes('پرسش')}
+        aria-invalid={Boolean(consultationError.includes('پرسش'))}
       />
-      <label>
-        <input type="checkbox" checked={adaptive} disabled={isConsulting || isSaving}
-          onChange={event => setAdaptive(event.target.checked)}/>
-        بررسی تکمیلی منابع و محاسبات (ممکن است زمان بیشتری نیاز داشته باشد)
-      </label>
-      <div className="consult-form-actions">
-        <button className="primary-button" type="submit" disabled={!isBackendModeEnabled || isConsulting || isSaving} aria-busy={isConsulting}>
-          {isConsulting ? 'در حال بررسی منابع و داده‌ها…' : 'شروع بررسی راهبردی'}
-        </button>
-        {isConsulting && <span role="status">در حال یافتن منابع مرتبط و بررسی امکان محاسبه هستیم…</span>}
-      </div>
+      <details className="assistant-options">
+        <summary>تنظیمات بررسی{adaptive ? ' · تکمیلی فعال' : ''}</summary>
+        <label><input type="checkbox" checked={adaptive} disabled={!isBackendModeEnabled || isConsulting || isSaving}
+          onChange={event => setAdaptive(event.target.checked)}/> بررسی تکمیلی منابع و محاسبات</label>
+      </details>
       {consultationError && <p className="form-error" role="alert">{consultationError}</p>}
-    </form>
-
-    {run?.investigation?.clarification && <div className="consult-caveat" role="status">
+      <button className="primary-button" type="submit"
+        disabled={!isBackendModeEnabled || isConsulting || isSaving || !question.trim()} aria-busy={isConsulting}>
+        {isConsulting ? 'در انتظار پاسخ…' : 'شروع بررسی'}{!isConsulting && <span aria-hidden="true"> ←</span>}
+      </button>
+    </form>}>
+    {!isBackendModeEnabled && <p className="assistant-note">اجرای تحلیل نیازمند اتصال به سرویس دیدراه است.</p>}
+    {isBackendModeEnabled && !run && !isConsulting && <div className="assistant-empty">
+      <strong>بررسی را با یک پرسش آغاز کنید</strong>
+      <p>خلاصه تحلیل و درخواست‌های توضیح در همین پنل نمایش داده می‌شوند.</p>
+    </div>}
+    <button className="secondary-button assistant-reopen" type="button" onClick={reopenAnalysis}
+      disabled={!isBackendModeEnabled || isConsulting || isSaving}>بازیابی آخرین تحلیل</button>
+    {run?.status === 'awaiting_clarification' && run.investigation?.clarification && <div className="consult-caveat" role="status">
       <strong>برای ادامه به توضیح شما نیاز است</strong>
       <p dir="auto">{run.investigation.clarification}</p>
       {run.clarificationId ? <form onSubmit={continueInvestigation}>
@@ -343,12 +389,32 @@ export function StrategyConsultation({
         </button>
       </form> : <p>این درخواست در نسخه قبلی ثبت شده است. توضیح را به پرسش اضافه کنید و بررسی تازه‌ای آغاز کنید.</p>}
     </div>}
+    {consultation?.strategicAssessment && <details className="assistant-summary">
+      <summary>خلاصه ارزیابی مدل</summary><p className="assistant-summary-text" dir="auto">{consultation.strategicAssessment}</p>
+    </details>}
+    </ContextualAssistant>
+
+    <section className="panel strategy-consultation workspace-stage-panel" role="tabpanel" tabIndex={0}
+      id={`workspace-panel-consultation-${projectId}`} aria-labelledby={`workspace-tab-consultation-${projectId}`} hidden={activeStage !== 'consultation'}>
+      <h2>یافته‌ها</h2>
+      <p className="consult-advisory">خروجی مشورتی است و تصمیم نهایی را مدیر ثبت می‌کند.</p>
+      {!consultation && <div className="workspace-empty">
+        <p>{run ? analysisStatusLabel(run.status) : 'هنوز تحلیلی برای نمایش باز نشده است.'}</p>
+        <button className="primary-button" type="button" onClick={() => {
+          if (!assistantPanel.current) return;
+          assistantPanel.current.open = true;
+          assistantPanel.current.querySelector('summary')?.focus();
+        }}>بازکردن دستیار دیدراه</button>{' '}
+        <button className="secondary-button" type="button" disabled={!isBackendModeEnabled || isConsulting || isSaving} onClick={reopenAnalysis}>بازیابی آخرین تحلیل</button>
+      </div>}
+      {run?.errorCode === 'interrupted' && <p className="consult-caveat">اجرای این تحلیل قطع شده است. می‌توانید پرسش را دوباره بررسی کنید یا نتیجه‌های ثبت‌شده را در تاریخچه ببینید.</p>}
+      {run && <p className="field-hint">وضعیت تحلیل: {analysisStatusLabel(run.status)} · <bdi>{run.question}</bdi></p>}
     {run?.originRunId && <p className="consult-caveat">این بررسی ادامه یک تحلیل قبلی است. نتیجه قبلی در پروژه حفظ شده است.</p>}
     {!!run?.investigation?.steps.length && <details className="consult-caveat">
       <summary>گام‌های بررسی منابع و محاسبات</summary>
       <ul>{run.investigation.steps.map((step, index) => <li key={index}>
         {{'tables.discover': 'بررسی جدول‌ها', 'dataset.calculate': 'محاسبه روی جدول',
-          'question.calculate': 'برنامه‌ریزی محاسبه', 'evidence.search': 'جست‌وجوی شواهد'}[step.tool ?? ''] ?? 'بررسی اقدام'}
+          'question.calculate': 'برنامه‌ریزی محاسبه', 'evidence.search': 'جست‌وجوی پشتوانه'}[step.tool ?? ''] ?? 'بررسی اقدام'}
         {' · '}{step.code === 'readiness_blocked' ? 'نیازمند رفع ابهام منبع' :
           step.status === 'succeeded' ? 'انجام شد' : 'انجام نشد'}
       </li>)}</ul>
@@ -368,7 +434,7 @@ export function StrategyConsultation({
     {calculationEvidence && <CalculationEvidencePanel evidence={calculationEvidence}/>}
 
     {consultation && <div className="consultation-result" aria-live="polite">
-      <div className="consult-result-title"><span className="section-kicker">پاسخ مشاور · ثبت‌شده در پروژه</span><h3>ارزیابی مسئله</h3></div>
+      <div className="consult-result-title"><span className="section-kicker">متن تحلیلی · طبقه‌بندی‌نشده</span><h3>ارزیابی مسئله</h3></div>
       {consultation.completenessStatus === 'partial' && <div className="consult-caveat" role="status">
         <strong>پاسخ مشاوره ناقص است</strong>
         <p>متن‌های ارائه‌شده حفظ شده‌اند؛ بخش‌های فهرست‌شده را مدل ارائه نکرده است. این پاسخ را مبنای ثبت گزینه راهبردی قرار ندهید.</p>
@@ -378,8 +444,8 @@ export function StrategyConsultation({
         ? <p className="consult-assessment" dir="auto">{consultation.strategicAssessment}</p>
         : <p className="consult-empty-evidence">ارزیابی راهبردی در این مرحله کامل نشد و پاسخی برای نمایش وجود ندارد.</p>}
       {consultation.evidenceAssessment
-        ? <ConsultList title="کفایت و محدودیت شواهد" items={[consultation.evidenceAssessment]}/>
-        : <ConsultList title="کفایت و محدودیت شواهد" items={[]} omitted={consultation.omittedFields.includes('evidence_assessment')}/>}
+        ? <ConsultList title="کفایت و محدودیت پشتوانه" items={[consultation.evidenceAssessment]}/>
+        : <ConsultList title="کفایت و محدودیت پشتوانه" items={[]} omitted={consultation.omittedFields.includes('evidence_assessment')}/>}
       <section className="consult-result-section"><h3>تعارض‌های گزارش‌شده</h3>
         {consultation.omittedFields.includes('contradictions')
           ? <p className="consult-empty-evidence">مدل درباره تعارض‌ها پاسخی ارائه نکرده است.</p>
@@ -390,23 +456,15 @@ export function StrategyConsultation({
       {consultation.calculationStatus !== 'executed' && <div className="consult-caveat"><strong>{calculationStatusLabel(consultation.calculationStatus)}</strong><p>مشاوره بدون نتیجه عددی از فایل‌ها ادامه یافت؛ علت این محدودیت را بررسی کنید.</p>{consultation.calculationNotes.length > 0 && <details><summary>جزئیات انتخاب محاسبه</summary><ul>{consultation.calculationNotes.map((note, index) => <li dir="auto" key={index}>{note}</li>)}</ul></details>}</div>}
       <p className="consult-caveat">این ارزیابی خروجی مدل زبانی است و بازبینی انسانی یا تأیید واقعیت محسوب نمی‌شود.</p>
 
-      <section className="consult-result-section"><h3>شواهد بازیابی‌شده ({consultation.evidence.length})</h3>
+      <section className="consult-result-section"><h3>پشتوانه بازیابی‌شده ({consultation.evidence.length})</h3>
         {consultation.evidence.length === 0
           ? <p className="consult-empty-evidence">{consultation.omittedFields.includes('evidence_source_ids')
-            ? 'مدل انتخاب منابع را در پاسخ خود مشخص نکرد؛ ارجاعی به شواهد پروژه نمایش داده نمی‌شود.'
+            ? 'مدل انتخاب منابع را در پاسخ خود مشخص نکرد؛ ارجاعی به پشتوانه پروژه نمایش داده نمی‌شود.'
             : 'برای این پرسش منبعی از همین پروژه انتخاب نشد؛ نتیجه را محدود و بدون پشتوانه منبع پروژه در نظر بگیرید.'}</p>
           : <div className="consult-evidence-list">{consultation.evidence.map(source => <EvidenceCard key={source.sourceId} source={source}/>)}</div>}
         {consultation.evidence.length > 0 && <p className="consult-caveat">وجود ارجاع به‌تنهایی درستی یک برداشت را ثابت نمی‌کند. وضعیت و هشدار هر منبع را بررسی کنید.</p>}
       </section>
       <ConsultList title="برداشت‌ها و استنباط‌ها" items={consultation.inferences} omitted={consultation.omittedFields.includes('inferences')}/>
-      <section className="consult-result-section"><h3>گزینه‌های راهبردی</h3>{consultation.omittedFields.includes('alternatives') && <p className="consult-empty-evidence">مدل گزینه راهبردی ارائه نکرده است.</p>}<div className="consult-alternatives">
-        {consultation.alternatives.map((alternative, index) => <article key={`${alternative.title}-${index}`} className="consult-alternative">
-          <h4>{alternative.title}</h4><p dir="auto">{alternative.description}</p><p><strong>منطق مطرح‌شده:</strong> {alternative.rationale}</p>
-          {alternative.citedSourceIds.length > 0 && <p className="consult-cited-ids">شناسه منابع اشاره‌شده: {alternative.citedSourceIds.map(id => <code dir="ltr" key={id}>{id}</code>)}</p>}
-          {alternative.citedCalculationIds.length > 0 && <p className="consult-cited-ids">شناسه محاسبات اشاره‌شده: {alternative.citedCalculationIds.map(id => <code dir="ltr" key={id}>{id}</code>)}</p>}
-          {alternative.risks.length > 0 && <div><strong>ریسک‌ها</strong><ul>{alternative.risks.map((risk, riskIndex) => <li dir="auto" key={riskIndex}>{risk}</li>)}</ul></div>}
-        </article>)}
-      </div></section>
       <ConsultList title="فرض‌ها" items={consultation.assumptions} omitted={consultation.omittedFields.includes('assumptions')}/>
       <ConsultList title="اطلاعات موردنیاز" items={consultation.missingInformation} omitted={consultation.omittedFields.includes('missing_information')}/>
       <ConsultList title="محدودیت‌ها" items={consultation.limitations} omitted={consultation.omittedFields.includes('limitations')}/>
@@ -414,8 +472,25 @@ export function StrategyConsultation({
     </div>}
 
   </section>
+  <section className="panel workspace-stage-panel" role="tabpanel" tabIndex={0}
+    id={`workspace-panel-alternatives-${projectId}`} aria-labelledby={`workspace-tab-alternatives-${projectId}`} hidden={activeStage !== 'alternatives'}>
+    <h2>گزینه‌ها</h2>
+    {!consultation?.alternatives.length && <p className="consult-empty-evidence">برای تحلیل بازشده هنوز گزینه‌ای در دسترس نیست.</p>}
+    {consultation && consultation.alternatives.length > 0 && <>
+      {consultation.completenessStatus === 'partial' && <p className="consult-caveat">این گزینه‌ها از یک تحلیل ناقص‌اند و برای ثبت تصمیم قابل انتخاب نیستند.</p>}
+      <p className="field-hint">پیشنهادهای مدل را با پشتوانه، فرض‌ها و محدودیت‌های بخش یافته‌ها مقایسه کنید.</p>
+      <section className="consult-result-section">{consultation.omittedFields.includes('alternatives') && <p className="consult-empty-evidence">مدل گزینه راهبردی ارائه نکرده است.</p>}<div className="consult-alternatives">
+        {consultation.alternatives.map((alternative, index) => <article key={`${alternative.title}-${index}`} className="consult-alternative">
+          <h4>{alternative.title}</h4><p dir="auto">{alternative.description}</p><p><strong>منطق مطرح‌شده:</strong> {alternative.rationale}</p>
+          {alternative.citedSourceIds.length > 0 && <details className="consult-cited-ids"><summary>ارجاع‌های پشتوانه</summary>{alternative.citedSourceIds.map(id => <code dir="ltr" key={id}>{id}</code>)}</details>}
+          {alternative.citedCalculationIds.length > 0 && <details className="consult-cited-ids"><summary>ارجاع‌های محاسبات</summary>{alternative.citedCalculationIds.map(id => <code dir="ltr" key={id}>{id}</code>)}</details>}
+          {alternative.risks.length > 0 && <div><strong>ریسک‌ها</strong><ul>{alternative.risks.map((risk, riskIndex) => <li dir="auto" key={riskIndex}>{risk}</li>)}</ul></div>}
+        </article>)}
+      </div></section>
+    </>}
+  </section>
   <section className="panel manager-decision-area" role="tabpanel" tabIndex={0} id={`workspace-panel-decision-${projectId}`} aria-labelledby={`workspace-tab-decision-${projectId}`} hidden={activeStage !== 'decision'}>
-    <div className="workspace-stage-heading decision-stage-heading"><span className="workspace-stage-number">۰۴</span><div><h2 id={`manager-decision-area-title-${projectId}`}>تصمیم مدیر و تاریخچه</h2><p>پیشنهادها مشورتی هستند؛ ثبت و تأیید تصمیم فقط با اقدام مدیر انجام می‌شود.</p></div></div>
+    <div className="workspace-stage-heading decision-stage-heading"><div><h2 id={`manager-decision-area-title-${projectId}`}>تصمیم نهایی</h2><p>پیشنهادها مشورتی هستند؛ ثبت و تأیید تصمیم فقط با اقدام مدیر انجام می‌شود.</p></div></div>
     {consultation?.completenessStatus === 'partial' && <p className="consult-caveat">ثبت تصمیم از روی این پاسخ ناقص فعال نیست؛ پس از دریافت مشاوره کامل دوباره بررسی کنید.</p>}
     {consultation?.completenessStatus === 'complete' && run?.status === 'awaiting_decision' && <form className="manager-decision-form" onSubmit={saveDecision}>
       <div className="consult-result-title"><span className="section-kicker">تصمیم انسانی</span><h3>ثبت تصمیم نهایی</h3></div>
@@ -436,11 +511,37 @@ export function StrategyConsultation({
       {decisionSavedNotice && <p className="consult-saved-notice" role="status">{decisionSavedNotice}</p>}
     </form>}
     {run?.status === 'completed' && <p className="consult-saved-notice" role="status">{decisionSavedNotice || 'تصمیم این تحلیل قبلاً ثبت شده است.'}</p>}
+    {run?.status !== 'completed' && run?.status !== 'awaiting_decision' && consultation?.completenessStatus !== 'partial' &&
+      <p className="consult-empty-evidence">برای ثبت تصمیم یک تحلیل کامل را باز کنید.</p>}
+  </section>
+  <section className="panel workspace-stage-panel" role="tabpanel" tabIndex={0}
+    id={`workspace-panel-history-${projectId}`} aria-labelledby={`workspace-tab-history-${projectId}`} hidden={activeStage !== 'history'}>
+    <h2>خروجی‌ها و تاریخچه</h2>
+    <p className="field-hint">گزارش‌سازی در فضای پروژه هنوز در دسترس نیست.</p>
+    {!isBackendModeEnabled && <p>تاریخچه تحلیل به اتصال به سرویس دیدراه نیاز دارد.</p>}
+    {isBackendModeEnabled && !history && <p role="status">در حال دریافت تاریخچه تحلیل…</p>}
+    {history && <>
+      {history.notice && <div role="alert" className="data-state error-state">{history.notice}
+        <button type="button" className="secondary-button" onClick={() => { setHistory(null); setHistoryReload(value => value + 1); }}>تلاش دوباره</button></div>}
+      <h3>تحلیل‌های ثبت‌شده</h3>
+      {!history.runs.length && !history.notice && <p className="consult-empty-evidence">هنوز تحلیلی در این پروژه ثبت نشده است.</p>}
+      <ul className="saved-decision-list">{history.runs.map(saved => <li key={saved.id}>
+        <p dir="auto">{saved.question}</p><small>{analysisStatusLabel(saved.status)}</small>{' '}
+        <button type="button" className="secondary-button" disabled={isConsulting || isSaving} onClick={() => {
+          showRun(saved); setConsultationError(''); onStageChange('consultation');
+        }}>بازکردن تحلیل</button>
+      </li>)}</ul>
+      <h3>خروجی‌های نسخه‌دار</h3>
+      {!history.artifacts.length && !history.notice && <p className="consult-empty-evidence">هنوز خروجی نسخه‌داری ثبت نشده است.</p>}
+      <ul className="saved-decision-list">{history.artifacts.map(artifact => <li key={artifact.id}>
+        <bdi>{artifact.type === 'brand_strategy' ? 'استراتژی برند' : artifact.type}</bdi> · نسخه {artifact.version.toLocaleString('fa-IR')}
+      </li>)}</ul>
+    </>}
     <section className="saved-decisions" aria-labelledby={`saved-decisions-title-${projectId}`}>
-      <div className="consult-result-title"><span className="section-kicker">ثبت‌شده در backend</span><h3 id={`saved-decisions-title-${projectId}`}>تصمیم‌های مدیر</h3></div>
+      <div className="consult-result-title"><span className="section-kicker">ثبت‌شده در دیدراه</span><h3 id={`saved-decisions-title-${projectId}`}>تصمیم‌های مدیر</h3></div>
       {decisionList.status === 'loading' && <p role="status" className="data-state">در حال دریافت تصمیم‌های ثبت‌شده…</p>}
       {decisionList.status === 'error' && <div className="data-state error-state" role="alert"><p>{decisionList.message}</p><button className="secondary-button" type="button" onClick={() => { setDecisionList({ status: 'loading' }); setDecisionReload(value => value + 1); }}>تلاش دوباره</button></div>}
-      {!isBackendModeEnabled && <p className="consult-empty-evidence">نمایش و ثبت تاریخچه تصمیم‌ها به اتصال backend نیاز دارد.</p>}
+      {!isBackendModeEnabled && <p className="consult-empty-evidence">نمایش و ثبت تاریخچه تصمیم‌ها به اتصال به سرویس دیدراه نیاز دارد.</p>}
       {isBackendModeEnabled && decisionList.status === 'ready' && decisionList.decisions.length === 0 && <p className="consult-empty-evidence">هنوز تصمیمی برای این پروژه ثبت نشده است.</p>}
       {isBackendModeEnabled && decisionList.status === 'ready' && decisionList.decisions.length > 0 && <ul className="saved-decision-list">
         {decisionList.decisions.map(decision => <li key={decision.id}>

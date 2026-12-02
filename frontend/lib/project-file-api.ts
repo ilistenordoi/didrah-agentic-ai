@@ -58,6 +58,16 @@ export function createProjectFileApi(baseUrl: string, fetcher: typeof fetch = fe
   const request = createApiRequest(baseUrl, fetcher);
 
   return {
+    async readiness(projectId: string, fileId: string) {
+      const body = await request<unknown>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/readiness`, { method: 'POST' }, 25000);
+      if (typeof body !== 'object' || body === null || !('projectId' in body) || body.projectId !== projectId ||
+          !('fileId' in body) || body.fileId !== fileId || !('status' in body) ||
+          (body.status !== 'qualified' && body.status !== 'clarification_required') ||
+          !('tables' in body) || !Array.isArray(body.tables)) {
+        throw new DidrahApiError('گزارش آمادگی با فایل پروژه سازگار نیست.', 502, 'invalid_response');
+      }
+      return { status: body.status, tableCount: body.tables.length };
+    },
     async extraction(projectId: string, fileId: string, method: 'standard' | 'ocr' = 'standard'): Promise<DocumentExtraction> {
       return request<DocumentExtraction>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/extraction${method === 'ocr' ? '?method=ocr' : ''}`);
     },

@@ -18,9 +18,9 @@ test('workspace opens consultation when the dashboard hands off a question', () 
 test('workspace tabs support RTL arrow keys and Home/End navigation', () => {
   assert.equal(keyboardWorkspaceStage('issue', 'ArrowLeft'), 'evidence');
   assert.equal(keyboardWorkspaceStage('evidence', 'ArrowRight'), 'issue');
-  assert.equal(keyboardWorkspaceStage('decision', 'ArrowLeft'), 'issue');
+  assert.equal(keyboardWorkspaceStage('history', 'ArrowLeft'), 'issue');
   assert.equal(keyboardWorkspaceStage('consultation', 'Home'), 'issue');
-  assert.equal(keyboardWorkspaceStage('issue', 'End'), 'decision');
+  assert.equal(keyboardWorkspaceStage('issue', 'End'), 'history');
   assert.equal(keyboardWorkspaceStage('issue', 'Tab'), null);
 });
 
@@ -45,4 +45,40 @@ test('expanding one file row keeps other expanded rows open and can collapse it'
   const two = toggleFileExpansion(one, 'file-b');
   assert.deepEqual(two, ['file-a', 'file-b']);
   assert.deepEqual(toggleFileExpansion(two, 'file-a'), ['file-b']);
+});
+
+
+const { canStartDomain, listStrategicDomains, localDomains, suggestStrategicDomain } =
+  require('../.api-test-build/strategic-domains.js');
+
+test('suggestions are conservative and require an independently selected executable domain', () => {
+  const question = 'چطور جایگاه‌یابی برند را بهتر کنیم؟';
+  assert.equal(suggestStrategicDomain(question), 'brand_strategy');
+  assert.equal(suggestStrategicDomain('Brand identity and visual identity'), null);
+  assert.equal(suggestStrategicDomain('به چه شواهدی نیاز داریم؟'), null);
+  assert.equal(suggestStrategicDomain('چطور استراتژی توسعه محصول را تغییر دهیم؟'), 'product_development');
+  assert.equal(canStartDomain(localDomains, ''), false);
+  assert.equal(canStartDomain(localDomains, 'product_development'), false);
+  assert.equal(canStartDomain(localDomains, 'brand_strategy'), true);
+});
+
+test('server domain status gates entry and malformed or unauthorized registries fail closed', async () => {
+  const registry = localDomains.map(domain => ({
+    id: domain.id, project_path: domain.path, name_fa: domain.label, status: 'contract_only',
+  }));
+  const base = 'http://example.test/api/v1';
+  const domains = await listStrategicDomains(base, async url => {
+    assert.equal(url, base + '/strategic-domains');
+    return Response.json(registry);
+  });
+  assert.equal(canStartDomain(domains, 'brand_strategy'), false);
+  await assert.rejects(listStrategicDomains(base, async () => Response.json(registry.slice(1))), { code: 'invalid_response' });
+  await assert.rejects(listStrategicDomains(base, async () => Response.json({}, { status: 401 })), { status: 401 });
+});
+
+test('explicit URL stages restore on reload and outrank a stale handoff', () => {
+  assert.equal(initialWorkspaceStage('پرسش جدید', 'history'), 'history');
+  assert.equal(initialWorkspaceStage('', 'alternatives'), 'alternatives');
+  assert.equal(initialWorkspaceStage('', 'unknown'), 'issue');
+  assert.equal(initialWorkspaceStage('پرسش جدید', 'unknown'), 'consultation');
 });

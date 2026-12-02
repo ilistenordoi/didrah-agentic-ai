@@ -34,3 +34,19 @@ IRANSans weights 300, 400, 500, 700 and 900 are optional runtime fonts. Put loca
 ## Navigation scope
 
 Projects, project-scoped files, and saved manager decisions have working routes or dashboard anchors. Settings, help, and non-Brand-Strategy modules remain visibly marked as coming soon or demo-only; the dashboard does not present those destinations as working features.
+
+## Strategic workspace
+
+Dashboard entry preserves the question while the manager selects a module. The domain registry supplies availability in API mode. A conservative Persian/English keyword match may suggest one module; ambiguous questions remain unclassified. Selecting a contract-only module cannot start work. The original question travels through the existing tab-scoped handoff.
+
+The project route uses six URL-backed stages. Tab changes remain in the browser's history and keep panel forms mounted. The assistant uses the current project and run, offers existing analysis and clarification actions, and shows recorded statuses without simulated progress. On wide screens it sits on the left; narrower layouts use an expandable overlay. Adaptive investigation defaults to off.
+
+History reads recent analysis runs, manager decisions and versioned artifact metadata. The evidence stage offers an explicit, project-scoped readiness inspection for CSV/XLSX. Detailed artifact approval, richer readiness resolution, report generation and general-purpose conversation remain outside this UI increment.
+
+## Dossier handoff
+
+The live frontend now uses the handoff’s Paper and Ink and Charcoal role palettes, a top navigation bar and a project-local dossier index. On narrow screens the index becomes a scrollable tab row. The assistant retains its existing real analysis and clarification controls. Its position changes from an adjoining panel to a compact overlay as available width decreases.
+
+Vazirmatn 33.003 is self-hosted with its SIL Open Font License. The active design requests Vazirmatn and system fallbacks. Existing local fonts remain separate. The theme follows the operating system until the user picks a theme in the header.
+
+Prototype fixtures, store and hash router are outside the live app. Existing fixture-backed dashboard charts remain isolated behind their preview control and carry the «داده نمونه» label. The dossier uses existing project routes and API contracts. Cross-project activity, a strategy map, meeting and phone briefs, PDF export and relationships between findings and options are outside this increment.

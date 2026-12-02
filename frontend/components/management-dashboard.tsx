@@ -10,6 +10,8 @@ import { createStrategyApi, type ManagerDecision } from '@/lib/strategy-api';
 import { setPendingQuestion } from '@/lib/question-handoff';
 import { DashboardBusinessOverview } from '@/components/dashboard-business-overview';
 
+import { canStartDomain, listStrategicDomains, localDomains, suggestStrategicDomain, type StrategicDomain, type StrategicDomainId } from '@/lib/strategic-domains';
+
 const strategyApi = createStrategyApi(projectApiBaseUrl);
 
 type ProjectsState = { status: 'loading' } | { status: 'ready'; projects: Project[] } | { status: 'error'; message: string };
@@ -38,6 +40,9 @@ export function ManagementDashboard() {
   const [projectsState, setProjectsState] = useState<ProjectsState>(() => isBackendModeEnabled ? { status: 'loading' } : { status: 'ready', projects: [] });
   const [decisionsState, setDecisionsState] = useState<DecisionsState>(() => isBackendModeEnabled ? { status: 'loading' } : { status: 'ready', items: [] });
   const [reloadVersion, setReloadVersion] = useState(0);
+  const [domains, setDomains] = useState<StrategicDomain[]>(() => isBackendModeEnabled ? [] : localDomains);
+  const [domainError, setDomainError] = useState('');
+  const [selectedDomain, setSelectedDomain] = useState<StrategicDomainId | ''>('');
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [question, setQuestion] = useState('');
   const [error, setError] = useState('');
@@ -45,6 +50,20 @@ export function ManagementDashboard() {
   const [createdProject, setCreatedProject] = useState<Project | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const createLock = useRef(false);
+
+  useEffect(() => {
+    if (!isBackendModeEnabled) return;
+    let active = true;
+    listStrategicDomains(projectApiBaseUrl).then(items => {
+      if (active) setDomains(items);
+    }).catch(reason => {
+      if (active) setDomainError(apiMessage(reason));
+    });
+    return () => { active = false; };
+  }, [reloadVersion]);
+
+  const suggestion = domains.find(domain => domain.id === suggestStrategicDomain(question));
+  const domainCanStart = !domainError && canStartDomain(domains, selectedDomain);
 
   useEffect(() => {
     if (!isBackendModeEnabled) return;
@@ -64,7 +83,7 @@ export function ManagementDashboard() {
     if (!isBackendModeEnabled || projectsState.status !== 'ready') return;
     let active = true;
     const brandProjects = projectsState.projects.filter(project => project.strategyPath === 'brand').slice(0, 10);
-    Promise.all(brandProjects.map(async project => ({ project, decisions: await strategyApi.listDecisions(project.id) })))
+    Promise.all(brandProjects.map(async project => ({ project, decisions: (await Promise.all([strategyApi.listDecisions(project.id), strategyApi.listRunDecisions(project.id)])).flat() })))
       .then(groups => {
         if (!active) return;
         const items = groups.flatMap(group => group.decisions.map(decision => ({ project: group.project, decision })));
@@ -96,7 +115,7 @@ export function ManagementDashboard() {
   function continueWithExisting(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const clean = validQuestion();
-    if (!clean) return;
+    if (!clean || !domainCanStart) return;
     const project = brandProjects.find(item => item.id === selectedProjectId);
     if (!project) { setError('یک پروژه استراتژی برند انتخاب کنید.'); return; }
     if (!setPendingQuestion(project.id, clean)) {
@@ -108,7 +127,7 @@ export function ManagementDashboard() {
 
   async function createAndContinue() {
     const clean = validQuestion();
-    if (!clean || createLock.current) return;
+    if (!clean || !domainCanStart || createLock.current) return;
     createLock.current = true;
     setIsCreating(true);
     setCreatedProject(null);
@@ -129,30 +148,71 @@ export function ManagementDashboard() {
   }
 
   function retryDashboardData() {
+    setDomainError('');
+    if (domainError) setDomains([]);
     setProjectsState({ status: 'loading' });
     setDecisionsState({ status: 'loading' });
     setReloadVersion(value => value + 1);
   }
 
   return <div className="dashboard-page">
-    <section className="dashboard-hero" aria-labelledby="dashboard-title">
-      <div className="dashboard-hero-copy">
-        <span className="dashboard-kicker"><i aria-hidden="true"/> فضای تصمیم‌سازی استراتژیک</span>
-        <h1 id="dashboard-title">تصمیم روشن، با تکیه بر شواهد</h1>
-        <p>پرسش را تعریف کنید، داده‌های پروژه را بررسی کنید و گزینه‌ها را بسنجید. انتخاب نهایی همیشه با مدیر است.</p>
-        <div className="dashboard-hero-actions">
-          <a className="hero-primary-action" href="#question-start">شروع یک بررسی <span aria-hidden="true">←</span></a>
-          <Link className="hero-secondary-action" href="/projects">رفتن به پروژه‌ها <span aria-hidden="true">↗</span></Link>
-        </div>
-        <div className="hero-trust-note"><span aria-hidden="true">✓</span> تحلیل‌ها مشورتی‌اند؛ تصمیم نهایی را شما ثبت می‌کنید.</div>
-      </div>
-      <div className="hero-visual" aria-hidden="true">
-        <div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-orbit orbit-three"/>
-        <div className="hero-core"><span>د</span><i/></div>
-        <span className="hero-node node-one"/><span className="hero-node node-two"/><span className="hero-node node-three"/>
-      </div>
-      <div className="hero-footer"><span>تمرکز نسخه فعلی</span><strong>استراتژی برند</strong><span className="hero-footer-divider"/><span>۵ مسیر راهبردی</span><small>۱ مسیر فعال · ۴ مسیر دمو</small></div>
+    <section className="desk-heading" aria-labelledby="dashboard-title">
+      <div><p>میز کار دیدراه</p><h1 id="dashboard-title">امروز چه تصمیمی باید بگیرید؟</h1></div>
+      <a className="primary-button" href="#question-start">پرسش راهبردی تازه <span aria-hidden="true">＋</span></a>
     </section>
+
+    <div className="dashboard-main-grid">
+      <section className="dashboard-card question-card" id="question-start" aria-labelledby="question-start-title">
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">ورود به گردش کار</span><h2 id="question-start-title">پرسش راهبردی تازه</h2><p>پرسش را بنویسید و مسیر مناسب را پیش از ورود به پروژه تأیید کنید.</p></div><span className="question-card-icon" aria-hidden="true">؟</span></div>
+        <form className="dashboard-question-form" onSubmit={continueWithExisting}>
+          <label htmlFor="management-question">پرسش راهبردی</label>
+          <textarea id="management-question" name="strategic-question" autoComplete="off" spellCheck value={question} onChange={event => { setQuestion(event.target.value); setSelectedDomain(''); setError(''); setCreatedProject(null); }} maxLength={2000} rows={3} placeholder="مسئله یا سؤال استراتژیک خود را مطرح کنید…" aria-describedby="management-question-hint" aria-invalid={Boolean(error)} />
+          <p className="field-hint" id="management-question-hint">پرسش فقط برای انتقال به فضای پروژه استفاده می‌شود؛ هیچ تحلیل یا داده‌ای از پیش ساخته نشده است.</p>
+          <label htmlFor="strategic-domain">مسیر راهبردی</label>
+          {isBackendModeEnabled && domains.length === 0 && !domainError && <p role="status">در حال دریافت مسیرهای راهبردی…</p>}
+          {domainError && <div role="alert" className="data-state error-state"><p>{domainError}</p><button className="secondary-button" type="button" onClick={retryDashboardData}>تلاش دوباره</button></div>}
+          {suggestion ? <p className="field-hint">پیشنهاد اولیه بر اساس واژه‌های پرسش: <strong>{suggestion.label}</strong>. مسیر را تأیید یا تغییر دهید.</p>
+            : question.trim() && domains.length > 0 && <p className="field-hint">مسیر روشنی از متن به دست نیامد. مسیر بررسی را انتخاب کنید.</p>}
+          {suggestion?.status === 'contract_only' && <p className="field-hint">اجرای مسیر پیشنهادی هنوز در دسترس نیست.</p>}
+          <select id="strategic-domain" value={selectedDomain} disabled={!domains.length || isCreating} onChange={event => {
+            const domain = domains.find(item => item.id === event.target.value);
+            setSelectedDomain(domain?.id ?? ''); setSelectedProjectId(''); setError('');
+          }}>
+            <option value="">انتخاب و تأیید مسیر…</option>
+            {domains.map(domain => <option key={domain.id} value={domain.id}>{domain.label}{domain.status === 'contract_only' ? ' · در دسترس نیست' : ''}</option>)}
+          </select>
+          {selectedDomain && !domainCanStart && <p className="field-hint" role="status">این مسیر هنوز قابل اجرا نیست. برای ادامه استراتژی برند را انتخاب کنید.</p>}
+          {domainCanStart && <>
+          <div className="project-select-label"><label htmlFor="existing-brand-project">پروژه استراتژی برند</label><Link href="/projects">مدیریت پروژه‌ها <span aria-hidden="true">←</span></Link></div>
+          {isBackendModeEnabled && projectsState.status === 'loading'
+            ? <p className="data-state" role="status">در حال دریافت پروژه‌ها…</p>
+            : projectsState.status === 'error' && isBackendModeEnabled
+              ? <div className="data-state error-state" role="alert"><p>{projectsState.message}</p><button className="secondary-button" type="button" onClick={retryDashboardData}>تلاش دوباره</button></div>
+              : <select id="existing-brand-project" name="project" value={selectedProjectId} onChange={event => setSelectedProjectId(event.target.value)} disabled={brandProjects.length === 0}>
+                <option value="">{brandProjects.length ? 'انتخاب پروژه موجود…' : 'پروژه استراتژی برند موجود نیست'}</option>
+                {brandProjects.map(project => <option value={project.id} key={project.id}>{project.title}</option>)}
+              </select>}
+          </>}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="question-actions">
+            <button className="primary-button" type="submit" disabled={!domainCanStart || !selectedProjectId || isCreating}>ادامه با پروژه انتخاب‌شده <span aria-hidden="true">←</span></button>
+            <button className="secondary-button" type="button" onClick={createAndContinue} disabled={!domainCanStart || isCreating || Boolean(createdProject)} aria-busy={isCreating}>{isCreating ? 'در حال ایجاد پروژه…' : 'ایجاد پروژه و ادامه'}</button>
+          </div>
+          {createdProject && <Link className="handoff-link" href={`/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه ایجادشده: {createdProject.title}</Link>}
+        </form>
+      </section>
+
+      {!hasProjects && projectsState.status !== 'loading' && <section className="dashboard-card workflow-card" aria-labelledby="workflow-title">
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">از پرسش تا تصمیم</span><h2 id="workflow-title">مسیر بررسی در دیدراه</h2></div><span className="workflow-label">نسخه MVP</span></div>
+        <ol className="workflow-list">
+          <li><span className="workflow-step-number">۱</span><span><strong>تعریف مسئله</strong><small>پرسش راهبردی در پروژه برند</small></span><span className="workflow-step-state current">شروع</span></li>
+          <li><span className="workflow-step-number">۲</span><span><strong>منابع داده</strong><small>فایل‌های پروژه و منابع مرتبط</small></span><span className="workflow-step-state">پروژه‌ای</span></li>
+          <li><span className="workflow-step-number">۳</span><span><strong>مشاوره و تحلیل</strong><small>ارزیابی، نقد و گزینه‌های راهبردی</small></span><span className="workflow-step-state">مشورتی</span></li>
+          <li><span className="workflow-step-number">۴</span><span><strong>تصمیم مدیر</strong><small>انتخاب و ثبت توسط مدیر</small></span><span className="workflow-step-state">با شما</span></li>
+        </ol>
+        <p className="workflow-note"><span aria-hidden="true">i</span> این مسیر در هر پروژه اجرا می‌شود؛ گزارش سراسری سازمانی هنوز ارائه نمی‌شود.</p>
+      </section>}
+    </div>
 
     <div className="dashboard-section-heading">
       <div><span className="dashboard-kicker">تصویر واقعی فضای کاری</span><h2>وضعیت پروژه‌ها و تصمیم‌ها</h2></div>
@@ -165,43 +225,6 @@ export function ManagementDashboard() {
     </section>
 
     <DashboardBusinessOverview demoMode={demoMode} onDemoModeChange={setDemoMode}/>
-
-    <div className="dashboard-main-grid">
-      <section className="dashboard-card question-card" id="question-start" aria-labelledby="question-start-title">
-        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">ورود به گردش کار</span><h2 id="question-start-title">چه مسئله‌ای می‌خواهید بررسی کنید؟</h2><p>پرسش را به یک پروژه برند وصل کنید یا پروژه تازه‌ای با همین پرسش بسازید.</p></div><span className="question-card-icon" aria-hidden="true">؟</span></div>
-        <form className="dashboard-question-form" onSubmit={continueWithExisting}>
-          <label htmlFor="management-question">پرسش راهبردی</label>
-          <textarea id="management-question" name="strategic-question" autoComplete="off" spellCheck value={question} onChange={event => { setQuestion(event.target.value); setError(''); setCreatedProject(null); }} maxLength={2000} rows={3} placeholder="برای نمونه: چه چیزی بر وفاداری مشتریان اثر می‌گذارد؟…" aria-describedby="management-question-hint" aria-invalid={Boolean(error)} />
-          <p className="field-hint" id="management-question-hint">پرسش فقط برای انتقال به فضای پروژه استفاده می‌شود؛ هیچ تحلیل یا داده‌ای از پیش ساخته نشده است.</p>
-          <div className="project-select-label"><label htmlFor="existing-brand-project">پروژه استراتژی برند</label><Link href="/projects">مدیریت پروژه‌ها <span aria-hidden="true">←</span></Link></div>
-          {isBackendModeEnabled && projectsState.status === 'loading'
-            ? <p className="data-state" role="status">در حال دریافت پروژه‌ها…</p>
-            : projectsState.status === 'error' && isBackendModeEnabled
-              ? <div className="data-state error-state" role="alert"><p>{projectsState.message}</p><button className="secondary-button" type="button" onClick={retryDashboardData}>تلاش دوباره</button></div>
-              : <select id="existing-brand-project" name="project" value={selectedProjectId} onChange={event => setSelectedProjectId(event.target.value)} disabled={brandProjects.length === 0}>
-                <option value="">{brandProjects.length ? 'انتخاب پروژه موجود…' : 'پروژه استراتژی برند موجود نیست'}</option>
-                {brandProjects.map(project => <option value={project.id} key={project.id}>{project.title}</option>)}
-              </select>}
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="question-actions">
-            <button className="primary-button" type="submit" disabled={!selectedProjectId || isCreating}>ادامه با پروژه انتخاب‌شده <span aria-hidden="true">←</span></button>
-            <button className="secondary-button" type="button" onClick={createAndContinue} disabled={isCreating || Boolean(createdProject)} aria-busy={isCreating}>{isCreating ? 'در حال ایجاد پروژه…' : 'ایجاد پروژه و ادامه'}</button>
-          </div>
-          {createdProject && <Link className="handoff-link" href={`/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه ایجادشده: {createdProject.title}</Link>}
-        </form>
-      </section>
-
-      {!hasProjects && projectsState.status !== 'loading' && <section className="dashboard-card workflow-card" aria-labelledby="workflow-title">
-        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">از پرسش تا تصمیم</span><h2 id="workflow-title">مسیر بررسی در دیدراه</h2></div><span className="workflow-label">نسخه MVP</span></div>
-        <ol className="workflow-list">
-          <li><span className="workflow-step-number">۱</span><span><strong>تعریف مسئله</strong><small>پرسش راهبردی در پروژه برند</small></span><span className="workflow-step-state current">شروع</span></li>
-          <li><span className="workflow-step-number">۲</span><span><strong>داده و شواهد</strong><small>فایل‌های پروژه و منابع مرتبط</small></span><span className="workflow-step-state">پروژه‌ای</span></li>
-          <li><span className="workflow-step-number">۳</span><span><strong>مشاوره و تحلیل</strong><small>ارزیابی، نقد و گزینه‌های راهبردی</small></span><span className="workflow-step-state">مشورتی</span></li>
-          <li><span className="workflow-step-number">۴</span><span><strong>تصمیم مدیر</strong><small>انتخاب و ثبت توسط مدیر</small></span><span className="workflow-step-state">با شما</span></li>
-        </ol>
-        <p className="workflow-note"><span aria-hidden="true">i</span> این مسیر در هر پروژه اجرا می‌شود؛ گزارش سراسری سازمانی هنوز ارائه نمی‌شود.</p>
-      </section>}
-    </div>
 
     <div className="dashboard-lower-grid">
       <section className="dashboard-card dashboard-projects" aria-labelledby="recent-projects-title">
