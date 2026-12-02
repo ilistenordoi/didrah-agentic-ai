@@ -13,7 +13,7 @@ def install_error_handlers(app: FastAPI) -> None:
         code = f"http_{exc.status_code}"
         if isinstance(exc.detail, dict) and exc.detail.get("code") == "readiness_blocked":
             code, detail = "readiness_blocked", exc.detail["message"]
-        if exc.status_code == 409 and isinstance(exc.detail, dict) and exc.detail.get('code') == 'active_run_exists':
+        if exc.status_code == 409 and isinstance(exc.detail, dict) and exc.detail.get('code') in {'active_run_exists', 'newer_run_available'}:
             return JSONResponse(status_code=409, content=exc.detail)
         extra = {}
         if code == 'readiness_blocked' and 'blockedReason' in exc.detail:

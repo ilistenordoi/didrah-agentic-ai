@@ -156,6 +156,7 @@ class QuestionClarificationRead(ProjectSchema):
 
 class QuestionDecisionCreate(DecisionInput):
     run_id: UUID
+    acknowledge_newer_run: bool = False
 
 
 class QuestionDecisionRead(ProjectSchema):

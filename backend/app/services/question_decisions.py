@@ -3,9 +3,10 @@
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import and_, select
+from sqlalchemy import and_, select, tuple_
 from sqlalchemy.orm import aliased
 
+from app.models.analysis_run import AnalysisRun
 from app.models.intelligence import AnalysisDecision, Artifact, ArtifactDependency, ArtifactEvent, ArtifactVersion
 from app.models.question import QuestionEvent
 from app.repositories.analysis_runs import record_run_status
@@ -26,14 +27,36 @@ def current_decision(session, question):
     return session.scalar(decision_query(question).where(AnalysisDecision.superseded_by_id.is_(None)).limit(1))
 
 
+def newer_runs(session, question, run, statuses):
+    return question_runs(session, question).where(
+        AnalysisRun.status.in_(statuses),
+        tuple_(AnalysisRun.created_at, AnalysisRun.id) > (run.created_at, run.id),
+    )
+
+
+def decision_is_eligible(run):
+    return run is not None and run.status == 'awaiting_decision' and (
+        run.results.get('response', {}).get('completenessStatus') == 'complete'
+    )
+
+
 def decide_question(session, question, run_id, data, access):
     run = require_run(session, question, run_id)
     if question.status == 'archived':
         raise HTTPException(409, 'Archived questions cannot record decisions')
+    acknowledge = getattr(data, 'acknowledge_newer_run', False)
+    if decision_is_eligible(run):
+        newer = session.scalar(newer_runs(session, question, run, ('awaiting_decision',)).where(
+            AnalysisRun.results['response']['completenessStatus'].as_string() == 'complete',
+        ).limit(1))
+        if newer is not None and not acknowledge:
+            raise HTTPException(409, {'code': 'newer_run_available', 'runId': str(newer.id)})
     previous = list(session.scalars(decision_query(question).where(AnalysisDecision.superseded_by_id.is_(None))))
     previous_status = run.status
     decision = record_decision(session, question.project_id, run_id, data, access, commit=False)
     decision.question_id = question.id
+    if acknowledge:
+        decision.content = {**decision.content, 'acknowledgeNewerRun': True}
     for superseded in previous:
         superseded.superseded_by_id = decision.id
         superseded.superseded_at = datetime.now(timezone.utc)
@@ -114,8 +137,10 @@ def review(session, question):
     changed = newer = False
     if decision is not None:
         changed = upstream_changed(session, question, decision.id)
-        latest = session.scalar(question_runs(session, question).limit(1))
-        newer = latest is not None and latest.id != decision.run_id
+        decided_run = session.scalar(question_runs(session, question).where(AnalysisRun.id == decision.run_id))
+        newer = decided_run is not None and session.scalar(newer_runs(
+            session, question, decided_run, ('awaiting_decision', 'completed', 'partial'),
+        ).limit(1)) is not None
     return QuestionReview(new_sources=fresh_sources, upstream_changed=changed, newer_run_than_decision=newer,
                           needs_review=bool(fresh_sources or changed or newer))
 
