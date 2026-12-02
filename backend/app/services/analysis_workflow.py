@@ -8,24 +8,33 @@ from app.services.domains import DOMAINS
 from app.services.strategy_consultation import consult, InvalidConsultation, CalculationDatasetNotFound
 from app.services.llm_provider import InvalidProviderResponse, ProviderUnavailable
 from app.schemas.strategy import StrategyConsultationRead
-from app.services.analytical_tools import ExecutionBudget, BudgetExceeded, dispatch
+from app.services.analytical_tools import ExecutionBudget, BudgetExceeded, dispatch, run_sources
 from app.models.intelligence import PersistedAlternative
 from app.services.investigation import investigate, summarize_sufficiency, bounded
 
 
-def execute_run(session, project_id, request, settings, access, *, continuation=None):
+def execute_run(session, project_id, request, settings, access, *, continuation=None, prepared_run=None):
     started = monotonic()
     project = require_scoped_project(session, project_id, access)
     domain = DOMAINS.get(request.domain_id)
     if domain is None:
         raise HTTPException(422, 'Unknown strategic domain')
-    if domain.project_path != project.strategy_path:
+    if prepared_run is not None and (prepared_run.project_id != project_id or prepared_run.question_id is None
+                                     or prepared_run.domain_id != domain.id):
+        raise HTTPException(409, 'Prepared run does not match the strategic question')
+    if prepared_run is None and domain.project_path != project.strategy_path:
         raise HTTPException(409, 'Strategic domain does not match project')
     if domain.status != 'reference_mvp':
         raise HTTPException(409, 'Strategic domain workflow is not implemented')
     initial = {'continuation': continuation} if continuation else {}
-    run = (create_run(session, project_id, domain.id, request.question, initial)
+    run = prepared_run if prepared_run is not None else (create_run(session, project_id, domain.id, request.question, initial)
            if continuation else create_run(session, project_id, domain.id, request.question))
+    question_context = run.results['questionContext'] if prepared_run is not None else None
+    scope = ({'allowed_file_ids': {source.file_id for source in run_sources(session, run)}}
+             if prepared_run is not None else {})
+    if question_context:
+        initial['questionContext'] = question_context
+        initial['limitations'] = [item['impact'] for item in question_context['missingEvidence']]
     snapshot = {**initial, 'provider': settings.llm_provider, 'model': settings.apinex_model if settings.llm_provider == 'apinex' else settings.llm_model, 'workflow_version': 'brand-adaptive-v1' if request.adaptive else 'brand-stages-v1',
                 'input': request.model_dump(mode='json'), 'approval_status': 'not_approved'}
     transition(session, run, 'running', 'evidence_preparation', results=snapshot)
@@ -49,7 +58,7 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
         if run.status == 'cancelled' or run.error_code == 'interrupted':
             raise RunStopped()
         tool_calls += 1
-        return dispatch(session, run, tool_id, arguments, settings, access, budget)
+        return dispatch(session, run, tool_id, arguments, settings, access, budget, **scope)
 
     def tool_executor(tool_id, arguments):
         cached = reused.get(tool_id)
@@ -84,7 +93,7 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
         if request.adaptive:
             investigation, reused = investigate(
                 request.question, domain, settings, budget, before_provider, execute, checkpoint,
-                manager_context=continuation)
+                manager_context=continuation if continuation else question_context)
             sufficiency = summarize_sufficiency(domain, investigation)
             checkpoint('evidence_sufficiency', {'sufficiency': sufficiency})
             if investigation['clarification']:
@@ -104,6 +113,8 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
                 'claimReviews': bounded(investigation['claimReviews'], 6000),
                 'toolCalculations': bounded(investigation['verifiedCalculations'], 12000),
             }
+        if question_context:
+            extra.update(scope, question_context=question_context)
         result = consult(session, project_id, request.question, settings,
                          request.calculation_request, checkpoint=checkpoint, tool_executor=tool_executor,
                          provider_budget=before_provider, **extra)

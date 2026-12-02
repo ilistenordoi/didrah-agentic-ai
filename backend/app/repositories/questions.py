@@ -42,7 +42,7 @@ def list_sources(session: Session, project_id: UUID, question_id: UUID, file_id:
         SourceVersion.project_id == QuestionSource.project_id, SourceVersion.file_id == QuestionSource.file_id,
     ).correlate(QuestionSource).order_by(SourceVersion.created_at.desc(), SourceVersion.id.desc()).limit(1).lateral())
     query = (
-        select(QuestionSource, ProjectFile, latest, ReadinessReport.report['status'].as_string())
+        select(QuestionSource, ProjectFile, latest, ReadinessReport.report)
         .select_from(QuestionSource)
         .join(ProjectFile, and_(ProjectFile.id == QuestionSource.file_id, ProjectFile.project_id == project_id))
         .outerjoin(latest, latest.project_id == project_id)

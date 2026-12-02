@@ -250,7 +250,7 @@ def inspect_distinct_column_values(file: ProjectFile, dataset: Dataset, settings
 
 
 def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
-                    request: AnalysisRequest) -> tuple[dict[str, Any], dict[str, Any]]:
+                    request: AnalysisRequest, *, allowed_file_ids=None) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return calculation and provenance; source bytes remain untouched."""
     if file.project_id != dataset.project_id or file.id != dataset.file_id:
         raise AnalysisError("invalid_source_scope", "Dataset does not belong to this project file")
@@ -268,7 +268,8 @@ def analyze_dataset(file: ProjectFile, dataset: Dataset, settings: Settings,
         if state.session is None:
             raise AnalysisError("readiness_blocked", "A scoped source session is required.")
         try:
-            resolved = enforce_readiness(state.session, file, dataset, path, settings, request)
+            resolved = enforce_readiness(state.session, file, dataset, path, settings, request,
+                                         allowed_file_ids=allowed_file_ids)
         except ReadinessBlocked as exc:
             raise AnalysisError("readiness_blocked", str(exc)) from exc
     if resolved is None:

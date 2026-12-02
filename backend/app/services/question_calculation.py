@@ -55,10 +55,12 @@ class DatasetContext:
     dataset: Dataset
 
 
-def project_dataset_contexts(session: Session, project_id: UUID) -> list[DatasetContext]:
+def project_dataset_contexts(session: Session, project_id: UUID, *, allowed_file_ids: set[UUID] | None = None) -> list[DatasetContext]:
     """Return only processed tabular datasets whose file and dataset share this project."""
     contexts: list[DatasetContext] = []
-    for file in list_project_files(session, project_id):
+    for file in list_project_files(session, project_id, **(
+        {} if allowed_file_ids is None else {'allowed_file_ids': allowed_file_ids}
+    )):
         if file.project_id != project_id or file.file_type not in {"csv", "xlsx"} or file.status != "processed":
             continue
         for dataset in list_datasets(session, project_id, file.id):
@@ -67,13 +69,13 @@ def project_dataset_contexts(session: Session, project_id: UUID) -> list[Dataset
     return contexts
 
 
-def prefer_discovered_contexts(session, project_id, settings, legacy, file_id=None):
+def prefer_discovered_contexts(session, project_id, settings, legacy, file_id=None, *, allowed_file_ids=None):
     if not isinstance(session, Session):
         return legacy
     from app.services.planning_catalog import catalog_tables
 
     tables = [DatasetContext(file, table) for file, table in
-              catalog_tables(session, project_id, settings, file_id)]
+              catalog_tables(session, project_id, settings, file_id, allowed_file_ids=allowed_file_ids)]
     covered = {(context.file.id, context.dataset.sheet_index) for context in tables}
     return [*tables, *(context for context in legacy
                        if (context.file.id, context.dataset.sheet_index) not in covered)]
@@ -673,12 +675,14 @@ def plan_question(
     return response, selected.context, analysis
 
 
-def plan_and_execute(request: QuestionCalculationRequest, contexts: list[DatasetContext], settings: Settings) -> QuestionCalculationRead:
+def plan_and_execute(request: QuestionCalculationRequest, contexts: list[DatasetContext], settings: Settings, *, allowed_file_ids=None) -> QuestionCalculationRead:
     response, context, analysis = plan_question(request, contexts, settings)
     if context is None or analysis is None or response.plan is None:
         return response
     try:
-        result, provenance = analyze_dataset(context.file, context.dataset, settings, analysis)
+        result, provenance = analyze_dataset(context.file, context.dataset, settings, analysis, **(
+            {} if allowed_file_ids is None else {'allowed_file_ids': allowed_file_ids}
+        ))
     except AnalysisError as exc:
         return QuestionCalculationRead(**{
             **response.model_dump(), "status": "needs_clarification" if exc.code == "readiness_blocked" else "calculation_failed",

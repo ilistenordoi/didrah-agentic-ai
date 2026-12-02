@@ -24,7 +24,7 @@ def match_score(query: list[str], text: str) -> int:
     return sum(term in candidate for term in query)
 
 
-def search_project(session: Session, project_id: UUID, query: str, limit: int = 10) -> dict:
+def search_project(session: Session, project_id: UUID, query: str, limit: int = 10, *, allowed_file_ids: set[UUID] | None = None) -> dict:
     terms = tokens(query)
     documents = []
     semantic_candidates = []
@@ -38,6 +38,8 @@ def search_project(session: Session, project_id: UUID, query: str, limit: int = 
             .where(SourceSegment.project_id == project_id, DocumentExtraction.project_id == project_id,
                    ProjectFile.project_id == project_id, DocumentExtraction.status == "extracted")
             .order_by(SourceSegment.file_id, SourceSegment.method, SourceSegment.ordinal))
+    if allowed_file_ids is not None:
+        stmt = stmt.where(ProjectFile.id.in_(allowed_file_ids))
     for segment, extraction, file in session.execute(stmt):
         score = match_score(terms, f"{file.original_filename} {segment.text}")
         semantic_candidate = model_dir and extraction.method != 'ocr' and len(semantic_candidates) < 64
@@ -78,6 +80,8 @@ def search_project(session: Session, project_id: UUID, query: str, limit: int = 
     stmt = (select(Dataset, ProjectFile).join(ProjectFile, ProjectFile.id == Dataset.file_id)
             .where(Dataset.project_id == project_id, ProjectFile.project_id == project_id)
             .order_by(Dataset.file_id, Dataset.sheet_index))
+    if allowed_file_ids is not None:
+        stmt = stmt.where(ProjectFile.id.in_(allowed_file_ids))
     for dataset, file in session.execute(stmt):
         searchable = f"{file.original_filename} {dataset.sheet_name or ''} " + " ".join(
             f"{column.get('name','')} {column.get('dataType','')}" for column in dataset.columns)

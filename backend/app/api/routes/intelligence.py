@@ -111,6 +111,8 @@ def cancel(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), acc
 def restart(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), access=Depends(local_access)):
     require_scoped_project(session,project_id,access)
     run = scoped(session,AnalysisRun,project_id,run_id)
+    if run.question_id is not None and run.snapshot_status == 'complete':
+        raise HTTPException(409, 'Start a new run from the strategic question instead')
     if run.status not in {'failed','partial','blocked','cancelled','awaiting_clarification'}:
         raise HTTPException(409,'Run cannot be restarted')
     if run.results.get('restartRequested'):

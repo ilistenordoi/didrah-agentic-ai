@@ -6,12 +6,14 @@ from sqlalchemy.orm import Session
 from app.models import ProjectFile
 
 
-def list_project_files(session: Session, project_id: UUID) -> list[ProjectFile]:
+def list_project_files(session: Session, project_id: UUID, *, allowed_file_ids: set[UUID] | None = None) -> list[ProjectFile]:
     statement = (
         select(ProjectFile)
         .where(ProjectFile.project_id == project_id)
         .order_by(ProjectFile.uploaded_at.desc(), ProjectFile.id)
     )
+    if allowed_file_ids is not None:
+        statement = statement.where(ProjectFile.id.in_(allowed_file_ids))
     return list(session.scalars(statement).all())
 
 

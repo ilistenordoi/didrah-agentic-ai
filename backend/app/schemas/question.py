@@ -88,3 +88,36 @@ class QuestionSourceRead(ProjectSchema):
     file: ProjectFileRead
     latest_source_version: SourceVersionRead | None
     readiness_status: str | None
+
+
+class EvidenceNeed(ProjectSchema):
+    category: str
+    attached: bool
+    file_ids: list[UUID]
+
+
+class MissingEvidence(ProjectSchema):
+    category: str
+    impact: str
+
+
+class ReadinessReportSummary(ProjectSchema):
+    status: str | None
+    table_count: int
+
+
+class QuestionFileReadiness(ProjectSchema):
+    file_id: UUID
+    file_type: str
+    processing_status: str
+    latest_readiness_report: ReadinessReportSummary | None
+    readable: bool
+    problems: list[str]
+
+
+class QuestionReadiness(ProjectSchema):
+    needed: dict[Literal['required', 'optional'], list[EvidenceNeed]]
+    missing: list[MissingEvidence]
+    files: list[QuestionFileReadiness]
+    can_start: bool
+    blocked_reason: str | None

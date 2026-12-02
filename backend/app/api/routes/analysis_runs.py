@@ -54,6 +54,8 @@ def continue_analysis(project_id: UUID, run_id: UUID, data: ContinueAnalysis,
         AnalysisRun.id == run_id, AnalysisRun.project_id == project_id).with_for_update())
     if parent is None:
         raise HTTPException(404, 'Analysis run not found')
+    if parent.question_id is not None and parent.snapshot_status == 'complete':
+        raise HTTPException(409, 'Linked continuation for strategic questions is not available yet')
     question = parent.results.get('investigation', {}).get('clarification')
     if parent.status != 'awaiting_clarification' or not isinstance(question, str) or not question:
         raise HTTPException(409, 'Analysis is not awaiting clarification')

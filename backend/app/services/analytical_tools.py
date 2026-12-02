@@ -13,6 +13,10 @@ from fastapi import HTTPException
 from app.core.access import require_scoped_project
 from app.models.analysis_run import AnalysisRun
 from app.models.intelligence import ToolExecution
+from app.models.question import AnalysisRunSource
+from app.models.project_file import ProjectFile
+from app.services.dataset_processing import original_path
+from app.services.semantic_readiness import source_digest
 from app.schemas.intelligence import StrictInput
 from app.schemas.evidence_readiness import ReadinessFinding
 from app.schemas.data_analysis import AnalysisRequest, AnalysisRead
@@ -81,7 +85,13 @@ class ExecutionBudget:
         self.iterations += 1
 
 
-def dispatch(session, run, tool_id, arguments, settings, access, budget=None):
+def run_sources(session, run):
+    return list(session.scalars(select(AnalysisRunSource).where(
+        AnalysisRunSource.project_id == run.project_id, AnalysisRunSource.run_id == run.id,
+    )))
+
+
+def dispatch(session, run, tool_id, arguments, settings, access, budget=None, *, allowed_file_ids=None):
     require_scoped_project(session, run.project_id, access)
     # Serialize tool admission against cancellation and competing tool requests.
     locked = session.scalar(select(AnalysisRun).where(AnalysisRun.id == run.id, AnalysisRun.project_id == run.project_id).with_for_update())
@@ -107,11 +117,39 @@ def dispatch(session, run, tool_id, arguments, settings, access, budget=None):
     session.commit()
     started = time.monotonic()
     try:
+        captures = None
+        if locked.question_id is not None:
+            captures = {source.file_id: source for source in run_sources(session, locked)}
+            captured_ids = set(captures)
+            allowed_file_ids = captured_ids if allowed_file_ids is None else captured_ids & allowed_file_ids
+        if allowed_file_ids is not None:
+            requested_file = getattr(data, 'file_id', None)
+            if requested_file is not None and requested_file not in allowed_file_ids:
+                raise HTTPException(404, 'File is outside the analysis snapshot')
+            if captures is not None:
+                candidates = {requested_file} if requested_file is not None else allowed_file_ids
+                files = list(session.scalars(select(ProjectFile).where(
+                    ProjectFile.project_id == run.project_id, ProjectFile.id.in_(candidates),
+                )))
+                if len(files) != len(candidates) or any(
+                    source_digest(original_path(file.storage_key, file.file_type, settings),
+                                  settings.max_upload_size_bytes) != captures[file.id].sha256
+                    for file in files
+                ):
+                    raise HTTPException(409, 'Analysis snapshot source has changed')
+        scope = {} if allowed_file_ids is None else {'allowed_file_ids': allowed_file_ids}
+
+        def capture(file_id):
+            source = (captures[file_id] if captures is not None
+                      else snapshot_source(session, run.project_id, file_id, settings, access))
+            version_id = source.source_version_id if captures is not None else source.id
+            return {'id': str(version_id), 'fileId': str(file_id), 'sha256': source.sha256}
+
         versions = []
         if tool_id == 'tables.discover':
             from itertools import islice
             from app.services.planning_catalog import catalog_tables
-            tables = list(islice(catalog_tables(session, run.project_id, settings, data.file_id), 13))
+            tables = list(islice(catalog_tables(session, run.project_id, settings, data.file_id, **scope), 13))
             if data.file_id and not tables:
                 raise HTTPException(404, 'Inspected table not found')
             result = {'tables': [
@@ -124,16 +162,15 @@ def dispatch(session, run, tool_id, arguments, settings, access, budget=None):
                  'reconciliation': table.reconciliation}
                 for file, table in tables[:12]], 'truncated': len(tables) > 12}
         elif tool_id == 'evidence.search':
-            raw = search_project(session,run.project_id,data.query,data.limit)
+            raw = search_project(session,run.project_id,data.query,data.limit, **scope)
             result = EvidenceSearchRead.model_validate(raw).model_dump(mode='json',by_alias=False)
             ids = {UUID(str(item['file_id'])) for item in [*raw['documents'], *raw['structured_data']]}
             for file_id in ids:
-                source = snapshot_source(session,run.project_id,file_id,settings,access)
-                versions.append({'id':str(source.id),'fileId':str(file_id),'sha256':source.sha256})
+                versions.append(capture(file_id))
         else:
-            contexts = project_dataset_contexts(session,run.project_id)
+            contexts = project_dataset_contexts(session,run.project_id, **scope)
             if tool_id == 'question.calculate':
-                contexts = prefer_discovered_contexts(session, run.project_id, settings, contexts, data.file_id)
+                contexts = prefer_discovered_contexts(session, run.project_id, settings, contexts, data.file_id, **scope)
             if tool_id == 'dataset.calculate' and data.specification.table_id:
                 file = get_project_file(session, run.project_id, data.file_id)
                 if file is None:
@@ -146,7 +183,7 @@ def dispatch(session, run, tool_id, arguments, settings, access, budget=None):
                 if matching_file and not any(context.file.id == data.file_id for context in contexts):
                     from app.services.planning_catalog import catalog_tables
 
-                    if next(catalog_tables(session, run.project_id, settings, data.file_id), None):
+                    if next(catalog_tables(session, run.project_id, settings, data.file_id, **scope), None):
                         record.status = 'failed'
                         record.error_code = 'missing_table_id'
                         record.result = {'reason': 'از شناسه دقیق جدول و شماره برگه در فهرست جدول‌های همین فایل استفاده کنید.'}
@@ -162,16 +199,15 @@ def dispatch(session, run, tool_id, arguments, settings, access, budget=None):
                     'findings':[ReadinessFinding(severity='warning',category='structural_anomaly',detail=v).model_dump() for v in [*c.dataset.concerns,*c.dataset.observations]] + [ReadinessFinding(severity='informational',category='undefined_metric',detail={'note':'Metric definitions and units have not been independently validated'}).model_dump()],
                     'semanticReadiness':'not_assessed'} for c in contexts]}
             elif tool_id == 'question.calculate':
-                result = plan_and_execute(data,contexts,settings).model_dump(mode='json',by_alias=True)
+                result = plan_and_execute(data,contexts,settings, **scope).model_dump(mode='json',by_alias=True)
             else:
                 context = next((c for c in contexts if c.dataset.sheet_index == data.specification.sheet_index),None)
                 if context is None: raise HTTPException(404,'Worksheet not found')
-                values, provenance = analyze_dataset(context.file,context.dataset,settings,data.specification)
+                values, provenance = analyze_dataset(context.file,context.dataset,settings,data.specification, **scope)
                 result = AnalysisRead(result=values,provenance=provenance).model_dump(mode='json',by_alias=True)
             ids = {c.file.id for c in contexts}
             for file_id in ids:
-                source = snapshot_source(session,run.project_id,file_id,settings,access)
-                versions.append({'id':str(source.id),'fileId':str(file_id),'sha256':source.sha256})
+                versions.append(capture(file_id))
         result = TOOLS[tool_id][2].model_validate(result).model_dump(mode='json', by_alias=tool_id != 'evidence.search')
         if time.monotonic()-started > settings.max_tool_seconds:
             raise BudgetExceeded('tool_time_budget')

@@ -186,3 +186,17 @@ def test_evidence_category_trigger_matches_domain_registry(engine):
         identifier: set((*domain.required_evidence, *domain.optional_evidence))
         for identifier, domain in DOMAINS.items()
     }
+
+
+def test_attach_unique_index_violation_returns_specific_conflict(workspace, monkeypatch):
+    from app.repositories import questions
+
+    client, (project, _, _), (file, _, _) = workspace
+    base = f'/api/v1/projects/{project}/questions'
+    question = create(client, base)
+    path = f"{base}/{question['id']}/sources"
+    assert client.post(path, json={'fileId': str(file)}).status_code == 201
+    monkeypatch.setattr(questions, 'get_attachment', lambda *_args: None)
+    duplicate = client.post(path, json={'fileId': str(file)})
+    assert duplicate.status_code == 409
+    assert duplicate.json()['error']['message'] == 'File is already attached'

@@ -310,7 +310,10 @@ def consult(
     tool_executor=None,
     provider_budget=None,
     investigation_context=None,
+    allowed_file_ids=None,
+    question_context=None,
 ) -> StrategyConsultationRead | QuestionCalculationRead:
+    scope = {} if allowed_file_ids is None else {'allowed_file_ids': allowed_file_ids}
     calculation_evidence: CalculationEvidence | None = None
     automatic_calculation = calculation_request is None
     active_calculation_request = calculation_request or QuestionCalculationRequest(question=question)
@@ -339,15 +342,17 @@ def consult(
 
     if automatic_calculation or calculation_request is not None:
         if calculation_result is None:
-            contexts = prefer_discovered_contexts(session, project_id, settings,
-                                                  project_dataset_contexts(session, project_id),
-                                                  active_calculation_request.file_id)
-            if active_calculation_request.file_id and not any(
-                context.file.id == active_calculation_request.file_id for context in contexts
-            ):
-                raise CalculationDatasetNotFound("Processed dataset file not found")
+            contexts = []
+            if tool_executor is None or allowed_file_ids is None:
+                contexts = prefer_discovered_contexts(session, project_id, settings,
+                                                      project_dataset_contexts(session, project_id, **scope),
+                                                      active_calculation_request.file_id, **scope)
+                if active_calculation_request.file_id and not any(
+                    context.file.id == active_calculation_request.file_id for context in contexts
+                ):
+                    raise CalculationDatasetNotFound("Processed dataset file not found")
             calculation_result = (QuestionCalculationRead.model_validate(tool_executor("question.calculate", active_calculation_request.model_dump(mode="json", by_alias=True)))
-                                  if tool_executor else plan_and_execute(active_calculation_request, contexts, settings))
+                                  if tool_executor else plan_and_execute(active_calculation_request, contexts, settings, **scope))
         if calculation_result.status != "executed" and not automatic_calculation:
             return calculation_result
         if calculation_result.status == "executed" and (
@@ -379,7 +384,7 @@ def consult(
     logger.info("Strategy consultation calculation stage completed status=%s", calculation_status)
 
     sources = (tool_executor("evidence.search", {"query": question, "limit": 10})
-               if tool_executor else search_project(session, project_id, question, limit=10))
+               if tool_executor else search_project(session, project_id, question, limit=10, **scope))
     candidates: list[dict] = []
     candidates_by_id: dict[str, ConsultationEvidenceSource] = {}
     # OCR stays visible in the evidence library but is excluded from model context.
@@ -447,6 +452,8 @@ def consult(
             "calculation_limit": "At most one unambiguous calculation is selected per consultation in this MVP.",
         },
     }
+    if question_context:
+        common_context['manager_question_context'] = question_context
     if investigation_context:
         common_context['investigation'] = investigation_context
     if calculation_status == 'needs_clarification':
@@ -773,6 +780,11 @@ def consult(
             if response_language == "Persian" else
             "No project-scoped evidence was selected; this consultation is limited and not source-grounded."
         )
+    if question_context and question_context['missingEvidence']:
+        missing = '; '.join(item['impact'] for item in question_context['missingEvidence'])
+        # Reserve one slot for the backend-known limitation even when the model uses the output cap.
+        limitations = [*limitations[:19], missing]
+
     def manager_text(value):
         if not value or response_language != 'Persian':
             return value

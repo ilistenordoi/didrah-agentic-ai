@@ -12,13 +12,15 @@ from app.services.readiness import report_table_id
 from app.services.semantic_readiness import ReadinessBlocked, source_digest, enforce_readiness
 
 
-def discovered_reports(session, project_id, settings, file_id=None):
+def discovered_reports(session, project_id, settings, file_id=None, *, allowed_file_ids=None):
     query = select(ReadinessReport, ProjectFile).join(
         ProjectFile, (ProjectFile.id == ReadinessReport.file_id)
         & (ProjectFile.project_id == ReadinessReport.project_id)
     ).where(ReadinessReport.project_id == project_id)
     if file_id:
         query = query.where(ProjectFile.id == file_id)
+    if allowed_file_ids is not None:
+        query = query.where(ProjectFile.id.in_(allowed_file_ids))
     candidates = session.execute(query.order_by(
         ReadinessReport.created_at.desc(), ReadinessReport.source_version_id).limit(31)).all()
     digests = {}
@@ -33,8 +35,8 @@ def discovered_reports(session, project_id, settings, file_id=None):
             yield record, file
 
 
-def catalog_tables(session, project_id, settings, file_id=None):
-    for record, file in discovered_reports(session, project_id, settings, file_id):
+def catalog_tables(session, project_id, settings, file_id=None, *, allowed_file_ids=None):
+    for record, file in discovered_reports(session, project_id, settings, file_id, allowed_file_ids=allowed_file_ids):
         for table in record.report['tables']:
             confirmation = next((item for item in reversed(record.report.get('confirmations', []))
                                  if item['sheetIndex'] == table['sheet_index']

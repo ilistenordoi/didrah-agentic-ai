@@ -40,23 +40,26 @@ def source_digest(path: Path, limit: int) -> str:
     return digest.hexdigest()
 
 
-def competing_versions(session, file, digest):
+def competing_versions(session, file, digest, *, allowed_file_ids=None):
     """Same file revisions or same-named uploads that have been versioned."""
-    versions = session.scalars(
-        select(SourceVersion).join(ProjectFile, SourceVersion.file_id == ProjectFile.id)
-        .where(SourceVersion.project_id == file.project_id, ProjectFile.project_id == file.project_id,
-               func.lower(ProjectFile.original_filename) == file.original_filename.lower())
-        .limit(101)
-    ).all()
+    query = select(SourceVersion).join(ProjectFile, SourceVersion.file_id == ProjectFile.id).where(
+        SourceVersion.project_id == file.project_id, ProjectFile.project_id == file.project_id,
+        func.lower(ProjectFile.original_filename) == file.original_filename.lower(),
+    )
+    if allowed_file_ids is not None:
+        query = query.where(ProjectFile.id.in_(allowed_file_ids))
+    versions = session.scalars(query.limit(101)).all()
     if len(versions) > 100:
         raise ReadinessBlocked('Too many versions share this source name.')
     return [version for version in versions if version.sha256 != digest]
 
 
-def authority_events(session, project_id, version_ids):
-    reports = session.scalars(select(ReadinessReport).where(
-        ReadinessReport.project_id == project_id,
-        ReadinessReport.report.has_key('authority')).limit(101)).all()
+def authority_events(session, project_id, version_ids, *, allowed_file_ids=None):
+    query = select(ReadinessReport).where(ReadinessReport.project_id == project_id,
+                                         ReadinessReport.report.has_key('authority'))
+    if allowed_file_ids is not None:
+        query = query.where(ReadinessReport.file_id.in_(allowed_file_ids))
+    reports = session.scalars(query.limit(101)).all()
     if len(reports) > 100:
         raise ReadinessBlocked('Source authority history exceeds the supported project limit.')
     known = set(version_ids)
@@ -66,6 +69,8 @@ def authority_events(session, project_id, version_ids):
         matched = []
         for event in pending:
             members = {event['sourceVersionId'], *event['competingVersionIds']}
+            if allowed_file_ids is not None and not members.issubset(version_ids):
+                continue
             if not known.isdisjoint(members):
                 known.update(members)
                 matched.append(event)
@@ -75,7 +80,7 @@ def authority_events(session, project_id, version_ids):
         pending = [event for event in pending if event not in matched]
 
 
-def enforce_readiness(session, file, dataset, path, settings, request):
+def enforce_readiness(session, file, dataset, path, settings, request, *, allowed_file_ids=None):
     try:
         digest = source_digest(path, settings.max_upload_size_bytes)
         version = session.scalar(select(SourceVersion).where(
@@ -133,17 +138,21 @@ def enforce_readiness(session, file, dataset, path, settings, request):
     if request.operation == 'row_count' and not request.filters:
         return context
 
-    uninspected = session.scalar(select(ProjectFile.id).where(
+    uninspected_query = select(ProjectFile.id).where(
         ProjectFile.project_id == file.project_id, ProjectFile.id != file.id,
         func.lower(ProjectFile.original_filename) == file.original_filename.lower(),
         ~select(SourceVersion.id).where(SourceVersion.file_id == ProjectFile.id,
-                                        SourceVersion.project_id == file.project_id).exists()).limit(1))
+                                        SourceVersion.project_id == file.project_id).exists())
+    if allowed_file_ids is not None:
+        uninspected_query = uninspected_query.where(ProjectFile.id.in_(allowed_file_ids))
+    uninspected = session.scalar(uninspected_query.limit(1))
     if uninspected:
         raise ReadinessBlocked('Inspect the other uploads with this source name before calculating a metric.')
-    conflicts = competing_versions(session, file, digest)
+    conflicts = competing_versions(session, file, digest, allowed_file_ids=allowed_file_ids)
     competing_ids = {str(item.id) for item in conflicts}
     if version:
-        events, related = authority_events(session, file.project_id, competing_ids | {str(version.id)})
+        events, related = authority_events(session, file.project_id, competing_ids | {str(version.id)},
+                                           allowed_file_ids=allowed_file_ids)
         competing_ids.update(related - {str(version.id)})
         latest = max(events, key=lambda event: event['confirmedAt'], default=None)
     else:

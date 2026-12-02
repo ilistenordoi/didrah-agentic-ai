@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.question import QuestionEvent, QuestionSource, StrategicQuestion
@@ -80,7 +81,7 @@ def source_read(row):
         file_id=attachment.file_id, evidence_category=attachment.evidence_category,
         attached_by=attachment.attached_by, attached_at=attachment.attached_at,
         detached_at=attachment.detached_at, file=file, latest_source_version=version,
-        readiness_status=readiness,
+        readiness_status=readiness.get('status') if readiness else None,
     )
 
 
@@ -96,7 +97,13 @@ def attach_source(session: Session, question: StrategicQuestion, actor_id: str, 
     session.add(QuestionSource(
         project_id=question.project_id, question_id=question.id, attached_by=actor_id, **data.model_dump(),
     ))
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        if getattr(getattr(exc.orig, 'diag', None), 'constraint_name', None) == 'uq_question_sources_active':
+            raise HTTPException(409, 'File is already attached') from None
+        raise
     response = source_read(questions.list_sources(session, question.project_id, question.id, data.file_id)[0])
     record_event(session, question, actor_id, 'source_attached', data.model_dump(mode='json', by_alias=True))
     return response

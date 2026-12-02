@@ -4,10 +4,13 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.core.access import local_access, require_scoped_project
+from app.core.config import Settings, get_settings
 from app.core.principal import AccessContext
 from app.db import get_db
 from app.repositories import questions as repository
-from app.schemas.question import QuestionCreate, QuestionRead, QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate
+from app.schemas.analysis_run import QuestionRunRead, QuestionRunStart
+from app.schemas.question import QuestionReadiness, QuestionCreate, QuestionRead, QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate
+from app.services import question_runs
 from app.services import questions as service
 
 router = APIRouter(prefix='/projects/{project_id}/questions', tags=['strategic questions'])
@@ -69,3 +72,20 @@ def sources(project_id: UUID, question_id: UUID, session: Session = Depends(get_
     require_scoped_project(session, project_id, access)
     service.require_question(session, project_id, question_id)
     return [service.source_read(row) for row in repository.list_sources(session, project_id, question_id)]
+
+
+@router.get('/{question_id}/readiness', response_model=QuestionReadiness)
+def readiness(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+              access: AccessContext = Depends(local_access), settings: Settings = Depends(get_settings)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id)
+    return question_runs.readiness(session, question, settings, repository.list_sources(session, project_id, question_id))
+
+
+@router.post('/{question_id}/analysis-runs', response_model=QuestionRunRead, status_code=201)
+def start_run(project_id: UUID, question_id: UUID, data: QuestionRunStart,
+              session: Session = Depends(get_db), access: AccessContext = Depends(local_access),
+              settings: Settings = Depends(get_settings)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return question_runs.start_question_run(session, question, settings, access, data)

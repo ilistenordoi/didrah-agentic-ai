@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 from pydantic import ConfigDict, Field, field_validator
+from app.schemas.question_calculation import QuestionCalculationRequest
 from app.schemas.strategy import StrategyConsultationRequest
 from app.schemas.project import ProjectSchema
 from app.schemas.intelligence import StrictInput
@@ -42,3 +43,16 @@ class AnalysisRunRead(ProjectSchema):
     error_code: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class QuestionRunStart(StrictInput):
+    reason: Literal['initial', 'new_data', 'retry', 'manual_review'] | None = None
+    adaptive: bool = False
+    calculation_request: QuestionCalculationRequest | None = None
+
+
+class QuestionRunRead(AnalysisRunRead):
+    question_id: UUID
+    previous_run_id: UUID | None
+    run_reason: str
+    snapshot_status: str
