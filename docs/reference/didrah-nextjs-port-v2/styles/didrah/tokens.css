@@ -1,0 +1,163 @@
+/*
+  DIDRAH DESIGN TOKENS — single source of truth.
+
+  Three tiers. Components may use tiers 2 and 3 only, never tier 1 and never raw hex.
+    1. Palette      --p-*      raw values per theme (light: "Paper and ink", dark: "Charcoal")
+    2. Roles        --*        what a value is for (surface, ink, ai, human…)
+    3. Components   --c-*      decisions specific to one component
+
+  Tailwind utilities are generated from tier 2 in styles.css (@theme inline),
+  e.g. --surface-card → bg-card, --ink-muted → text-muted.
+
+  Themes: palettes are set on :root / [data-theme="light"] and [data-theme="dark"].
+  Roles and component colours are re-declared on every [data-theme] element, so a subtree
+  can force a theme (the printed brief is always light, even inside the dark app).
+  Role hues mean the same in both themes: system = ink blue, you = stamp violet,
+  calculated = teal, needs you = amber, failure = red. Only lightness changes.
+
+  Density: [data-density="compact"] tightens spacing for evidence tables.
+*/
+
+/* ---------- 1. Palettes ---------- */
+:root, [data-theme="light"] {
+  --p-canvas: #f5f1e8;  --p-raised: #fbf8f1;  --p-card: #fffdf8;  --p-field: #f8f4ea;
+  --p-paper: #fffdf8;   --p-overlay: #fffdf8; --p-sunken: #ece6d8;
+  --p-scrim: rgb(30 27 22 / 0.32);
+  --p-ink: #1e1b16;     --p-ink-2: #3d382f;   --p-muted: #6b6457;  --p-faint: #8f8777;
+  --p-line: #e6dfd0;    --p-line-strong: #d6cdb9;
+  --p-on-accent: #fffdf8;
+
+  --p-ai: #1f3a64;      --p-ai-strong: #152a4a;     --p-ai-soft: #e6ebf3;     /* ink blue */
+  --p-human: #6f2597;   --p-human-strong: #591d7a;  --p-human-soft: #f3eaf8;  /* stamp violet */
+  --p-verified: #0f6e66;                            --p-verified-soft: #e2f1ee; /* dark teal */
+  --p-attention: #9a5200;                           --p-attention-soft: #fbefdc; /* amber */
+  --p-danger: #c0231b;  --p-danger-strong: #9c1a13; --p-danger-soft: #fbe9e6; /* red: failures only */
+}
+
+[data-theme="dark"] {
+  --p-canvas: #131414;  --p-raised: #18191a;  --p-card: #1d1f20;  --p-field: #191a1b;
+  --p-paper: #1d1f20;   --p-overlay: #232526; --p-sunken: #0e0f0f;
+  --p-scrim: rgb(0 0 0 / 0.55);
+  --p-ink: #ececea;     --p-ink-2: #cdcdca;   --p-muted: #9b9d9a;  --p-faint: #6d706e;
+  --p-line: #2c2f30;    --p-line-strong: #3a3e3f;
+  --p-on-accent: #131414;
+
+  /* same hues, lifted for a dark surface; "strong" (hover) gets lighter, not darker */
+  --p-ai: #8fb0ec;      --p-ai-strong: #b0c8f4;     --p-ai-soft: #1b2638;
+  --p-human: #c99cf2;   --p-human-strong: #dbbaf7;  --p-human-soft: #2d2140;
+  --p-verified: #5fcfbf;                            --p-verified-soft: #12302d;
+  --p-attention: #f2b552;                           --p-attention-soft: #3a2c12;
+  --p-danger: #ff6b5e;  --p-danger-strong: #ff8a80; --p-danger-soft: #3d1916;
+}
+
+/* ---------- 2. Colour roles + 3. component colours (re-declared per theme scope) ---------- */
+:root, [data-theme] {
+  color-scheme: light;
+  /* surfaces, by elevation: sunken < canvas < card < overlay. Borders only, no shadows. */
+  --surface-paper: var(--p-paper);       /* documents, meeting view */
+  --surface-canvas: var(--p-canvas);     /* app background, spine */
+  --surface-card: var(--p-card);         /* cards, panels, inspector */
+  --surface-field: var(--p-field);       /* inputs: inset */
+  --surface-raised: var(--p-raised);
+  --surface-sunken: var(--p-sunken);     /* behind document previews */
+  --surface-overlay: var(--p-overlay);   /* dialogs, sheets, menus */
+  --surface-scrim: var(--p-scrim);
+
+  /* ink: four-step text ramp */
+  --ink: var(--p-ink);
+  --ink-2: var(--p-ink-2);
+  --ink-muted: var(--p-muted);
+  --ink-faint: var(--p-faint);           /* decorative and disabled only, never body text */
+  --ink-on-accent: var(--p-on-accent);   /* text on a filled role colour */
+
+  /* lines */
+  --line: var(--p-line);
+  --line-strong: var(--p-line-strong);
+  --focus-ring: var(--p-ai);
+
+  /* meaning: one accent + three signals + failure. Each is always paired with a glyph and a word. */
+  --ai: var(--p-ai);                     /* system, AI output, links, focus, primary action */
+  --ai-strong: var(--p-ai-strong);
+  --ai-soft: var(--p-ai-soft);
+  --human: var(--p-human);               /* ONLY manager confirmations, decisions, approval */
+  --human-strong: var(--p-human-strong);
+  --human-soft: var(--p-human-soft);
+  --verified: var(--p-verified);         /* deterministic calculations */
+  --verified-soft: var(--p-verified-soft);
+  --attention: var(--p-attention);       /* needs you, gaps, partial */
+  --attention-soft: var(--p-attention-soft);
+  --danger: var(--p-danger);             /* ONLY failures: a run or job that did not finish */
+  --danger-strong: var(--p-danger-strong);
+  --danger-soft: var(--p-danger-soft);
+
+  /* charts: one emphasised series, the rest neutral; gaps hatched */
+  --chart-emphasis: var(--verified);
+  --chart-context: color-mix(in srgb, var(--verified) 40%, transparent);
+  --chart-neutral: var(--ink-faint);
+  --chart-axis: var(--line-strong);
+  --chart-gap: var(--attention);
+
+  /* component colours */
+  --c-button-primary-bg: var(--ai);
+  --c-button-primary-bg-hover: var(--ai-strong);
+  --c-button-decide-bg: var(--human);
+  --c-button-decide-bg-hover: var(--human-strong);
+  --c-needs-border: var(--attention);
+  --c-needs-bg: var(--attention-soft);
+  --c-number-chip-bg: var(--verified-soft);
+  --c-number-chip-ink: var(--verified);
+  --c-spine-active-bg: var(--ai-soft);
+  --c-atlas-bg: var(--surface-field);
+  --c-atlas-line: color-mix(in srgb, var(--ai) 45%, var(--surface-card));
+  --c-next-step-border: var(--ai); /* tone follows the step: attention, ai, human or verified */
+  --c-pdf-watermark: color-mix(in srgb, var(--human) 7%, transparent);
+}
+
+:root {
+  /* type: Vazirmatn (OFL); mono only for identifiers */
+  --font-ui: "Vazirmatn", Tahoma, "Segoe UI", Arial, sans-serif;
+  --font-id: "JetBrains Mono", ui-monospace, monospace;
+  /* display: same family as the UI (Vazirmatn), kept as a role so titles can change in one place */
+  --font-display: var(--font-ui);
+  --type-label: 13px;
+  --type-body: 15px;
+  --type-sub: 18px;
+  --type-question: 23px;
+  --type-title: 28px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* space: 4px base. Tailwind's --spacing multiplies this (p-3 = 3 × base). */
+  --space-base: 0.25rem;
+
+  /* shape */
+  --radius-tag: 6px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-frame: 18px;
+  --radius-focus: 20px; /* the next-step card only */
+
+  /* motion: under 200ms, ease-out, transform/opacity only */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-press: 120ms;
+  --duration-state: 150ms;
+  --duration-overlay: 200ms;
+
+  /* targets */
+  --target-min: 40px;
+  --target-touch: 44px;
+
+  /* ---------- 3. Components (size) ---------- */
+  --c-inspector-width: 320px;
+  --c-spine-width: 240px;
+}
+
+/* ---------- Density modes ---------- */
+[data-density="compact"] {
+  --space-base: 0.1875rem; /* 3px: every Tailwind spacing utility inside tightens */
+  --type-body: 14px;
+}
+
+[data-theme="dark"] { color-scheme: dark; }

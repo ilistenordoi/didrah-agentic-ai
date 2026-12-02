@@ -1,0 +1,90 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Tailwind utilities generated from token roles (tokens.css). Edit values there, not here. */
+@theme inline {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-id);
+  --font-display: var(--font-display);
+
+  --color-paper: var(--surface-paper);
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-field: var(--surface-field);
+  --color-raised: var(--surface-raised);
+  --color-sunken: var(--surface-sunken);
+  --color-on-accent: var(--ink-on-accent);
+
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--ink-muted);
+  --color-faint: var(--ink-faint);
+
+  --color-line: var(--line);
+  --color-line-2: var(--line-strong);
+
+  --color-ai: var(--ai);
+  --color-ai-strong: var(--ai-strong);
+  --color-ai-soft: var(--ai-soft);
+  --color-human: var(--human);
+  --color-human-strong: var(--human-strong);
+  --color-human-soft: var(--human-soft);
+  --color-verified: var(--verified);
+  --color-verified-soft: var(--verified-soft);
+  --color-attention: var(--attention);
+  --color-attention-soft: var(--attention-soft);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-soft: var(--danger-soft);
+
+  --text-label: var(--type-label);
+  --text-label--line-height: 1.6;
+  --text-body: var(--type-body);
+  --text-body--line-height: 1.75;
+  --text-sub: var(--type-sub);
+  --text-sub--line-height: 1.5;
+  --text-question: var(--type-question);
+  --text-question--line-height: 1.45;
+  --text-title: var(--type-title);
+  --text-title--line-height: 1.3;
+
+  --radius-tag: var(--radius-tag);
+  --radius-control: var(--radius-control);
+  --radius-card: var(--radius-card);
+  --radius-frame: var(--radius-frame);
+  --radius-focus: var(--radius-focus);
+
+  --spacing: var(--space-base);
+  --ease-out-quick: var(--ease-out);
+}
+
+@layer base {
+  [data-theme] { color: var(--ink); }
+  body {
+    @apply bg-canvas text-ink font-sans text-body antialiased;
+    text-rendering: optimizeLegibility;
+    transition: background-color var(--duration-state) var(--ease-out);
+  }
+  :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button { cursor: pointer; }
+}
+
+@layer components {
+  .num-check { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+  .ident { font-family: var(--font-id); font-size: 12.5px; direction: ltr; unicode-bidi: isolate; background: var(--surface-canvas); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .hatch { background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--chart-gap) 45%, transparent) 4px 6px); }
+  .hatch-quiet { background: repeating-linear-gradient(135deg, var(--surface-raised) 0 8px, var(--surface-canvas) 8px 10px); }
+  .press { transition: background-color var(--duration-state) var(--ease-out), transform var(--duration-press) var(--ease-out), border-color var(--duration-state) var(--ease-out); }
+  .press:active { transform: scale(0.97); }
+  @media (prefers-reduced-motion: reduce) { .press, .press:active { transition: none; transform: none; } }
+  .announce { animation: announce 1.4s var(--ease-out) 1; }
+  @keyframes announce { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--attention) 40%, transparent); } to { box-shadow: 0 0 0 14px transparent; } }
+  @media (prefers-reduced-motion: reduce) { .announce { animation: none; } }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+}

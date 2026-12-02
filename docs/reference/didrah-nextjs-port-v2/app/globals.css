@@ -1,0 +1,2 @@
+/* In the real repo, merge into the existing globals.css: keep a single @import "tailwindcss". */
+@import "../styles/didrah/didrah.css";
