@@ -11,6 +11,7 @@ from app.models.analysis_run import AnalysisRun
 from app.models.intelligence import ToolExecution, PersistedAlternative, AnalysisDecision, Artifact, ArtifactVersion, ArtifactDependency, ArtifactEvent
 from app.repositories.analysis_runs import record_run_status
 from app.schemas.project import to_camel
+from app.schemas.report import ArtifactApproval
 from app.schemas.intelligence import ToolRequest, DecisionInput, ArtifactInput
 from app.schemas.analysis_run import AnalysisRunCreate
 from app.services.analytical_tools import dispatch, TOOLS, BudgetExceeded
@@ -96,8 +97,8 @@ def version(project_id: UUID, version_id: UUID, session: Session=Depends(get_db)
             'events':[encode(r) for r in session.scalars(select(ArtifactEvent).where(ArtifactEvent.project_id==project_id,ArtifactEvent.version_id==version_id).order_by(ArtifactEvent.created_at)).all()]}
 
 @router.post('/artifact-versions/{version_id}/approve')
-def approve(project_id: UUID, version_id: UUID, session: Session=Depends(get_db), access=Depends(local_access)):
-    return encode(approve_artifact(session,project_id,version_id,access))
+def approve(project_id: UUID, version_id: UUID, data: ArtifactApproval | None = None, session: Session=Depends(get_db), access=Depends(local_access)):
+    return encode(approve_artifact(session,project_id,version_id,access, data.reviewer_note if data else None))
 
 @router.post('/analysis-runs/{run_id}/recover')
 def recover(project_id: UUID, run_id: UUID, session: Session=Depends(get_db), access=Depends(local_access)):

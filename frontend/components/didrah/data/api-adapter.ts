@@ -3,7 +3,7 @@ import { createProjectApi, projectApiBaseUrl } from "../../../lib/project-api";
 import { listStrategicDomains, suggestStrategicDomain } from "../../../lib/strategic-domains";
 import { analysisStatusLabel } from "../../../lib/workspace-navigation";
 import { formatDate, formatNumber } from "../../../lib/didrah/format";
-import type { DecisionRecord, Domain, EvidenceFile, NumberValue, QuestionSummary } from "../../../lib/didrah/types";
+import type { ArtifactVersion, ArtifactVersionDetail, DecisionRecord, Domain, EvidenceFile, NumberValue, QuestionSummary, StrategicReport } from "../../../lib/didrah/types";
 import type { ProjectData, QuestionReadiness, QuestionWorkspace } from "../../../lib/didrah/workspace";
 import type { DidrahAdapter } from "./adapter";
 
@@ -63,6 +63,15 @@ function decisionRead(decision: RawDecision, evidenceCount: number | null = null
 
 function scoped(actual: string, expected: string) {
   if (actual !== expected) throw new DidrahApiError("پاسخ سرویس با شناسه درخواست سازگار نیست.", 0, "invalid_response");
+}
+
+const artifactLabels: Record<string, string> = {
+  brand_strategy: "سند استراتژی برند", communications_brief: "بریف ارتباطات", design_brief: "بریف طراحی",
+};
+
+function artifactRead(artifact: ArtifactVersion): ArtifactVersion {
+  return { ...artifact, title: artifactLabels[artifact.artifactType ?? ""] ?? artifact.title,
+    updatedAt: formatDate(artifact.updatedAt) };
 }
 
 function numberRead(item: RawNumber): NumberValue | null {
@@ -129,7 +138,7 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
         ...row,
         questions: row.questions.map(q => ({ ...q, updatedAt: formatDate(q.updatedAt) })),
         decisions: row.decisions.map(d => decisionRead(d)),
-        artifacts: row.artifacts.map(a => ({ ...a, updatedAt: formatDate(a.updatedAt) })),
+        artifacts: row.artifacts.map(artifactRead),
         activity: row.activity?.map(a => ({ ...a, at: formatDate(a.at) })) ?? null,
         history: row.history.map(h => ({ ...h, date: formatDate(h.date) })),
         sources: row.sources.map(source => ({ ...source, readiness: source.readiness ?? "unknown" })),
@@ -150,7 +159,7 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
         runHistory: row.runHistory.map(run => ({ ...run, startedAt: formatDate(run.startedAt),
           summary: analysisStatusLabel(run.summary) })),
         options: row.options.map((option, index) => ({ ...option, letter: option.letter ?? String.fromCharCode(65 + index) })),
-        artifacts: row.artifacts.map(a => ({ ...a, updatedAt: formatDate(a.updatedAt) })),
+        artifacts: row.artifacts.map(artifactRead),
         readiness: row.readiness && localizeReadiness(row.readiness),
         decision: row.decision ? decisionRead(row.decision, row.run && row.decision.runId === row.run.id ? row.findings.length : null) : null,
       };
@@ -185,8 +194,28 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
         acknowledgeNewerRun: input.acknowledgeNewerRun,
       }));
     },
-    async approveArtifact(id: string, versionId: string) {
-      await request(`${project(id)}/artifact-versions/${encodeURIComponent(versionId)}/approve`, post({}));
+    async approveArtifact(id: string, versionId: string, reviewerNote?: string) {
+      await request(`${project(id)}/artifact-versions/${encodeURIComponent(versionId)}/approve`, post({ reviewerNote }));
+    },
+    async draftReport(id: string, qid: string) {
+      await request(question(id, qid) + "/report", post({}));
+    },
+    async deriveBriefs(id: string, qid: string) {
+      await request(question(id, qid) + "/report/derive", post({}));
+    },
+    async loadArtifactDetail(id: string, versionId: string): Promise<ArtifactVersionDetail> {
+      const row = await request<ArtifactVersionDetail & { id: string; projectId: string }>(
+        `${project(id)}/artifact-versions/${encodeURIComponent(versionId)}`, undefined, 15_000);
+      scoped(row.id, versionId);
+      scoped(row.projectId, id);
+      return row;
+    },
+    async reviseReport(id: string, artifact: ArtifactVersion, content: StrategicReport, upstreamVersionIds: string[]) {
+      if (!artifact.artifactId || !artifact.decisionId || !artifact.artifactType) throw new Error("نسخه سند معتبر نیست.");
+      await request(`${project(id)}/artifacts/${encodeURIComponent(artifact.artifactId)}/versions`, post({
+        artifactType: artifact.artifactType, decisionId: artifact.decisionId, expectedVersionId: artifact.id, content, upstreamVersionIds,
+        assumptions: artifact.provenance?.assumptions ?? [], limitations: artifact.provenance?.limitations ?? [],
+      }));
     },
     async answerClarification() { throw new Error("پاسخ توضیحی را در فرم بررسی وارد کنید."); },
     async withdrawAnswer() { throw new Error("لغو پاسخ در این نما در دسترس نیست."); },

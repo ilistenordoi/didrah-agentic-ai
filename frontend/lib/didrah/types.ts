@@ -155,7 +155,36 @@ export interface DecisionRecord {
   version: number | null;
 }
 
+export interface ReportSection {
+  key: string;
+  label: string;
+  kind: "fact" | "calculation" | "assumption" | "interpretation" | "recommendation";
+  lines: string[];
+  source_ids: string[];
+  calculation_ids: string[];
+}
+
+export interface StrategicReport {
+  format: "didrah-strategic-report-v1";
+  sections: ReportSection[];
+}
+
+export interface ArtifactVersionDetail {
+  dependencies: Array<{ upstreamId: string }>;
+  events: Array<{ action: string; actorId: string; createdAt: string; detail: { reviewerNote?: string } }>;
+}
+
 export interface ArtifactVersion {
+  artifactId?: string;
+  artifactType?: string;
+  isCurrent?: boolean;
+  content?: StrategicReport;
+  provenance?: {
+    evidence?: Array<{ sourceId: string; fileName: string; pageNumber?: number | null; startLine?: number | null; sheetName?: string | null }>;
+    calculationEvidence?: { calculationId: string; result: Record<string, unknown>; provenance: { fileName: string; sourceUnit?: string | null } } | null;
+    assumptions?: string[];
+    limitations?: string[];
+  };
   decisionId?: string;
   id: string;
   title: string;

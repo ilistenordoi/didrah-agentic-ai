@@ -7,7 +7,7 @@
  */
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { DomainId, QuestionSummary, SpineSection } from "@/lib/didrah/types";
+import type { ArtifactVersion, DomainId, QuestionSummary, SpineSection, StrategicReport } from "@/lib/didrah/types";
 import {
   applyRatings, deriveNext, deriveSpine, deriveStages, eligibilityFor, openNeeds,
   type ProjectData, type QuestionWorkspace,
@@ -25,7 +25,9 @@ export type Action =
   | { type: "rate"; optionId: string; criterionId: string; rating: number }
   | { type: "choose"; optionId: string }
   | { type: "decide"; optionId?: string; authored?: string; rationale: string }
-  | { type: "approve"; versionId?: string }
+  | { type: "approve"; versionId?: string; reviewerNote?: string }
+  | { type: "draftReport" }
+  | { type: "deriveBriefs" }
   | { type: "start"; adaptive: boolean }
   | { type: "continue"; clarificationId: string; answer: string }
   | { type: "detach"; fileId: string }
@@ -51,6 +53,7 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
   const [ratings, setRatings] = useState<Record<string, Record<string, number>>>({});
   const [busy, setBusy] = useState(false);
   const [runningRequest, setRunningRequest] = useState(false);
+  const [reportDrafting, setReportDrafting] = useState(false);
   const lock = useRef(false);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
@@ -94,7 +97,7 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
       case "library": return `${base}/sources`;
       case "meeting": return `${base}/questions/${q}/brief?view=meeting`;
       case "phone": return `${base}/questions/${q}/brief?view=phone`;
-      case "pdf": return `${base}/questions/${q}/brief?view=print`;
+      case "pdf": return `${base}/questions/${q}/brief?view=${base === "/didrah-preview" ? "print" : "report"}`;
       default: return `${base}/states`;
     }
   }, [base, questionId]);
@@ -142,6 +145,16 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
     if (!questionId || !attach) return false;
     return run(() => attach(projectId, questionId, fileId, category));
   }, [adapter, projectId, questionId, run]);
+
+  const loadArtifactDetail = useCallback((versionId: string) => {
+    if (!adapter.loadArtifactDetail) throw new Error("جزئیات سند در دسترس نیست.");
+    return adapter.loadArtifactDetail(projectId, versionId);
+  }, [adapter, projectId]);
+
+  const reviseReport = useCallback((artifact: ArtifactVersion, content: StrategicReport, upstreamIds: string[]) => {
+    if (!adapter.reviseReport) return Promise.resolve(false);
+    return run(() => adapter.reviseReport!(projectId, artifact, content, upstreamIds), "نسخه تازه ذخیره شد.");
+  }, [adapter, projectId, run]);
 
   /** Saves a question and resolves with it (null on failure, with the error shown as a toast). */
   const createQuestion = useCallback(async (title: string, domainId: DomainId, context?: string): Promise<QuestionSummary | null> => {
@@ -200,9 +213,21 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
       case "approve":
         if (a.versionId && adapter.approveArtifact) {
           const versionId = a.versionId;
-          void run(() => adapter.approveArtifact!(projectId, versionId), "نسخه سند تأیید شد.");
+          void run(() => adapter.approveArtifact!(projectId, versionId, a.reviewerNote), "نسخه سند تأیید شد.");
         } else if (w?.decision && !adapter.approveArtifact) {
           void run(() => adapter.approveDecision(projectId, qid, w.decision!.id), "سند تأیید شد.");
+        }
+        return;
+      case "draftReport":
+        if (!lock.current && adapter.draftReport && w?.decision) {
+          setReportDrafting(true);
+          void run(() => adapter.draftReport!(projectId, qid), "پیش‌نویس سند آماده شد.", true)
+            .finally(() => setReportDrafting(false));
+        }
+        return;
+      case "deriveBriefs":
+        if (adapter.deriveBriefs) {
+          void run(() => adapter.deriveBriefs!(projectId, qid), "پیش‌نویس بریف‌ها آماده شد.");
         }
         return;
       case "retry":
@@ -269,6 +294,7 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
     findingsView: (params.get("view") === "map" ? "map" : "list") as "list" | "map",
     focusOptionId: params.get("focus"),
     busy,
+    reportDrafting,
   };
 
   const status: Load<null> =
@@ -277,7 +303,7 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
         : project.status === "loading" || (questionId && (!ws || ws.status === "loading")) ? { status: "loading" }
           : { status: "ready", data: null };
 
-  return { status, derived, state, dispatch, go, hrefFor, openQuestion, createQuestion, attachSource, reload, project: project.status === "ready" ? project.data : null, suggestDomain: adapter.suggestDomain };
+  return { status, derived, state, dispatch, go, hrefFor, openQuestion, createQuestion, attachSource, loadArtifactDetail, reviseReport, reload, project: project.status === "ready" ? project.data : null, suggestDomain: adapter.suggestDomain };
 }
 
 type Ctx = ReturnType<typeof useDidrahValue>;

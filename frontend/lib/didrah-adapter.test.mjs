@@ -258,3 +258,51 @@ test("Findings renders collapsed run limitations even when no numbers were calcu
   assert.match(html, /<details class="[^"]+"><summary[^>]*>محدودیت‌های این اجرا \(۱\)<\/summary>/);
   assert.match(html, new RegExp(limitation));
 });
+
+test("strategic report operations reuse scoped question and artifact endpoints", async () => {
+  const { adapter, calls } = adapterFor({ id: "v", projectId: "p", dependencies: [], events: [] });
+  const content = { format: "didrah-strategic-report-v1", sections: [] };
+  await adapter.draftReport("p", "q");
+  await adapter.loadArtifactDetail("p", "v");
+  await adapter.reviseReport("p", { id: "v", artifactId: "a", artifactType: "brand_strategy", decisionId: "d",
+    provenance: { assumptions: ["Copy"], limitations: ["Copy"] } }, content, []);
+  await adapter.approveArtifact("p", "v", "Reviewed evidence");
+  await adapter.deriveBriefs("p", "q");
+  assert.deepEqual(calls.map(call => call.path), [
+    "projects/p/questions/q/report", "projects/p/artifact-versions/v", "projects/p/artifacts/a/versions",
+    "projects/p/artifact-versions/v/approve", "projects/p/questions/q/report/derive",
+  ]);
+  assert.deepEqual(calls[2].body, { artifactType: "brand_strategy", decisionId: "d", expectedVersionId: "v",
+    content, upstreamVersionIds: [], assumptions: ["Copy"], limitations: ["Copy"] });
+  assert.deepEqual(calls[3].body, { reviewerNote: "Reviewed evidence" });
+  await assert.rejects(adapter.loadArtifactDetail("other", "v"), { code: "invalid_response" });
+});
+
+test("strategic report print document escapes model text and uses Latin numeric cells", () => {
+  const view = readFileSync(new URL("../components/didrah/BriefDocument.tsx", import.meta.url), "utf8");
+  const source = ts.createSourceFile("BriefDocument.tsx", view, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "StrategicReportDocument");
+  assert.ok(component);
+  const helpers = view.slice(view.indexOf("const proseDigits"), view.indexOf("function StrategicReportDocument"));
+  const { outputText } = ts.transpileModule(helpers + component.getText(source), {
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
+  });
+  const Document = runInNewContext(outputText + "\nStrategicReportDocument", {
+    React, fa, reportStatusLabel: { draft: "پیش‌نویس" }, TrustTag: () => null,
+  });
+  const html = renderToStaticMarkup(React.createElement(Document, {
+    orgName: "شرکت 12", question: "نمونه", report: {
+      title: "سند", version: 1, status: "draft",
+      content: { sections: [{ key: "summary", label: "خلاصه", kind: "interpretation", lines: ["<script>12</script>"],
+        source_ids: ["s"], calculation_ids: [] }] },
+      provenance: { evidence: [{ sourceId: "s", fileName: "source.csv" }],
+        calculationEvidence: { calculationId: "c", result: { sum: 12 }, provenance: { fileName: "source.csv" } } },
+    },
+  }));
+  assert.match(html, /dir="rtl"/);
+  assert.match(html, /شرکت ۱۲/);
+  assert.match(html, /&lt;script&gt;۱۲&lt;\/script&gt;/);
+  assert.match(html, /<td[^>]*><bdi dir="ltr">12<\/bdi><\/td>/);
+  assert.match(html, /تهیه‌شده با دیدراه · نیازمند قضاوت مدیر/);
+  assert.doesNotMatch(html, /<script>/);
+});

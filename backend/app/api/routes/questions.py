@@ -14,7 +14,8 @@ from app.schemas.question import (
     QuestionEventRead, QuestionRead, QuestionReadiness, QuestionReview, QuestionRunHistory,
     QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate,
 )
-from app.services import question_decisions, question_runs
+from app.services import question_decisions, question_runs, strategic_reports
+from app.api.routes.intelligence import encode
 from app.services import questions as service
 
 router = APIRouter(prefix='/projects/{project_id}/questions', tags=['strategic questions'])
@@ -163,3 +164,18 @@ def events(project_id: UUID, question_id: UUID, session: Session = Depends(get_d
            access: AccessContext = Depends(local_access)):
     require_scoped_project(session, project_id, access)
     return question_decisions.events(session, service.require_question(session, project_id, question_id))
+
+@router.post('/{question_id}/report', status_code=201)
+def draft_report(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+                 access: AccessContext = Depends(local_access), settings: Settings = Depends(get_settings)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id)
+    return encode(strategic_reports.draft_report(session, question, settings, access))
+
+
+@router.post('/{question_id}/report/derive', status_code=201)
+def derive_report(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+                  access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return [encode(item) for item in strategic_reports.derive_briefs(session, question, access)]

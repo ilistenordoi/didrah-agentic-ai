@@ -105,12 +105,13 @@ def artifact_query(question):
 
 
 def list_artifacts(session, question):
-    rows = session.execute(artifact_query(question).order_by(ArtifactVersion.created_at.desc(), ArtifactVersion.id.desc()))
+    rows = session.execute(artifact_query(question).add_columns(Artifact.current_version).order_by(ArtifactVersion.created_at.desc(), ArtifactVersion.id.desc()))
     return [{
         'id': version.id, 'artifactId': version.artifact_id, 'decisionId': version.decision_id, 'runId': version.run_id,
         'artifactType': kind, 'version': version.version, 'state': version.state, 'actorId': version.actor_id,
         'createdAt': version.created_at, 'content': version.content, 'provenance': version.provenance,
-    } for version, kind in rows]
+        'isCurrent': version.version == current,
+    } for version, kind, current in rows]
 
 
 def upstream_changed(session, question, decision_id):

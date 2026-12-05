@@ -1,4 +1,4 @@
-import type { Domain, QuestionSummary } from "../../../lib/didrah/types";
+import type { ArtifactVersion, ArtifactVersionDetail, Domain, QuestionSummary, StrategicReport } from "../../../lib/didrah/types";
 import type { ProjectData, QuestionReadiness, QuestionWorkspace } from "../../../lib/didrah/workspace";
 
 /**
@@ -31,7 +31,11 @@ export interface DidrahAdapter {
   loadReadiness?(projectId: string, questionId: string): Promise<QuestionReadiness>;
   startAnalysis?(projectId: string, questionId: string, input?: { adaptive?: boolean; reason?: "retry" }): Promise<void>;
   continueAnalysis?(projectId: string, questionId: string, runId: string, input: { clarificationId: string; answer: string }): Promise<void>;
-  approveArtifact?(projectId: string, versionId: string): Promise<void>;
+  approveArtifact?(projectId: string, versionId: string, reviewerNote?: string): Promise<void>;
+  draftReport?(projectId: string, questionId: string): Promise<void>;
+  deriveBriefs?(projectId: string, questionId: string): Promise<void>;
+  loadArtifactDetail?(projectId: string, versionId: string): Promise<ArtifactVersionDetail>;
+  reviseReport?(projectId: string, artifact: ArtifactVersion, content: StrategicReport, upstreamVersionIds: string[]): Promise<void>;
 
   /** Rule-based domain suggestion (the existing frontend already has one in lib/strategic-domains.ts). Not AI. */
   suggestDomain(text: string): { kind: "single"; domainId: Domain["id"]; reason: string } | { kind: "ambiguous"; options: Array<{ domainId: Domain["id"]; reason: string }> } | null;

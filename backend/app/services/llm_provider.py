@@ -18,7 +18,7 @@ _consultation_stage: ContextVar[str] = ContextVar("consultation_stage", default=
 @contextmanager
 def consultation_stage(name: str):
     """Attach a fixed stage label to provider diagnostics without changing client signatures."""
-    token = _consultation_stage.set(name if name in {"assessment", "critical_analysis", "alternatives"} else "unknown")
+    token = _consultation_stage.set(name if name in {"assessment", "critical_analysis", "alternatives", "report"} else "unknown")
     try:
         yield
     finally:

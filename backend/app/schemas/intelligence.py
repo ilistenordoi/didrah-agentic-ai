@@ -23,6 +23,7 @@ class DecisionInput(StrictInput):
 
 ArtifactType = Literal['business_strategy','brand_strategy','communications_strategy','product_development_strategy','visual_identity_strategy','communications_brief','design_brief']
 class ArtifactInput(StrictInput):
+    expected_version_id: UUID | None = None
     decision_id: UUID
     artifact_type: ArtifactType
     content: dict[str, Any]

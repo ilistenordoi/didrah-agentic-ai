@@ -1,11 +1,13 @@
+import { useRouter, useSearchParams } from "next/navigation";
+import type { ArtifactVersion, ArtifactVersionDetail, StrategicReport } from "@/lib/didrah/types";
 import { BrandLockup } from "../Brand";
-import { useState } from "react";
-import { BriefDocument } from "../BriefDocument";
+import { useEffect, useState } from "react";
+import { BriefDocument, reportStatusLabel } from "../BriefDocument";
 import { DecisionBrief } from "../DecisionBrief";
 import { ProvenancePanel } from "../Provenance";
 import { Button, Dialog } from "../ui";
 import type { Route } from "../data/context";
-import { useDidrah as useStore } from "../data/context";
+import { useDidrah as useStore, useDidrahContext } from "../data/context";
 
 function useBriefProps(go: (r: Route) => void, onNumber: (id: string) => void) {
   const st = useStore();
@@ -112,4 +114,99 @@ export function PdfScreen({ go }: { go: (r: Route) => void }) {
       </div>
     </div>
   );
+}
+
+const editableSections = new Set([
+  "executive_summary", "value_proposition", "brand_architecture", "brand_principles", "proof_points", "kpis",
+]);
+
+export function ReportScreen({ go }: { go: (r: Route) => void }) {
+  const { artifacts, state } = useStore();
+  const versionId = useSearchParams().get("artifact");
+  const artifact = versionId ? artifacts.find(item => item.id === versionId) : artifacts.find(item =>
+    item.artifactType === "brand_strategy" && item.isCurrent && item.decisionId === state.decision?.id
+    && item.content?.format === "didrah-strategic-report-v1");
+  if (!artifact?.content || artifact.content.format !== "didrah-strategic-report-v1") {
+    return <div className="mx-auto max-w-2xl p-6">
+      <p>سند این تصمیم هنوز ساخته نشده است.</p>
+      <Button className="mt-3" onClick={() => go("q-outputs")}>خروجی‌ها</Button>
+    </div>;
+  }
+  return <ReportView key={artifact.id} report={{ ...artifact, content: artifact.content }} go={go} />;
+}
+
+function ReportView({ report, go }: { report: ArtifactVersion & { content: StrategicReport }; go: (r: Route) => void }) {
+  const { project, question, state, dispatch } = useStore();
+  const { loadArtifactDetail, reviseReport, hrefFor } = useDidrahContext();
+  const router = useRouter();
+  const [detail, setDetail] = useState<ArtifactVersionDetail | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState<StrategicReport | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [note, setNote] = useState("");
+  const editable = report.isCurrent && report.decisionId === state.decision?.id && !("status" in question && question.status === "archived");
+  const approval = detail?.events.filter(event => event.action === "approved").at(-1);
+
+  useEffect(() => {
+    let live = true;
+    void loadArtifactDetail(report.id).then(
+      result => { if (live) { setDetail(result); setDetailError(""); } },
+      error => { if (live) setDetailError(error instanceof Error ? error.message : "جزئیات سند دریافت نشد."); },
+    );
+    return () => { live = false; };
+  }, [report.id, report.status, loadArtifactDetail, attempt]);
+
+  return <div className="didrah-report-screen min-h-dvh bg-canvas p-4">
+    <div className="no-print mx-auto mb-4 grid max-w-3xl gap-3">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => go("q-outputs")}>بازگشت به خروجی‌ها</Button>
+        <Button icon="doc" disabled={report.status === "approved" && !detail} onClick={() => window.print()}>چاپ / PDF</Button>
+        {editable && <Button disabled={!detail || state.busy} onClick={() => setEditing(report.content)}>ویرایش</Button>}
+        {editable && report.status !== "approved" && report.status !== "superseded" &&
+          <Button variant="decide" disabled={state.busy} onClick={() => setApproving(true)}>تأیید با یادداشت</Button>}
+        {editable && report.artifactType === "brand_strategy" && report.status === "approved" &&
+          <Button variant="primary" disabled={state.busy} onClick={() => dispatch({ type: "deriveBriefs" })}>ساخت بریف ارتباطات و طراحی</Button>}
+      </div>
+      {detailError && <p role="alert">{detailError}{" "}<Button onClick={() => setAttempt(value => value + 1)}>تلاش دوباره</Button></p>}
+      {editing && <form className="grid gap-3 rounded-card border border-line bg-card p-4" onSubmit={async event => {
+        event.preventDefault();
+        if (!detail || state.busy) return;
+        const success = await reviseReport(report, { ...editing, sections: editing.sections.map(section => ({ ...section, lines: section.lines.filter(line => line.trim()) })) }, detail.dependencies.map(item => item.upstreamId));
+        if (success) {
+          setEditing(null);
+          if (report.artifactType !== "brand_strategy") go("q-outputs");
+          else router.replace(hrefFor("pdf"));
+        }
+      }}>
+        {editing.sections.filter(section => editableSections.has(section.key)).map(section => <label key={section.key}>
+          {section.label}
+          <textarea className="block w-full rounded-control border border-line p-2" rows={3}
+            value={section.lines.join("\n")} onChange={event => {
+              const lines = event.currentTarget.value.split("\n");
+              setEditing({ ...editing, sections: editing.sections.map(item => item.key === section.key ? { ...item, lines } : item) });
+            }} />
+        </label>)}
+        <div className="flex gap-2">
+          <Button type="submit" variant="primary" disabled={state.busy}>ذخیره نسخه تازه</Button>
+          <Button onClick={() => setEditing(null)}>انصراف</Button>
+        </div>
+      </form>}
+      {approving && report.status !== "approved" && <form className="grid gap-2 rounded-card border border-line bg-card p-4"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!note.trim() || state.busy) return;
+          dispatch({ type: "approve", versionId: report.id, reviewerNote: note.trim() });
+        }}>
+        <label>یادداشت بازبین<textarea required maxLength={2000} value={note} onChange={event => setNote(event.currentTarget.value)}
+          className="block w-full rounded-control border border-line p-2" rows={3} /></label>
+        <div className="flex gap-2">
+          <Button type="submit" variant="decide" disabled={state.busy || !note.trim()}>ثبت تأیید</Button>
+          <Button onClick={() => setApproving(false)}>انصراف</Button>
+        </div>
+      </form>}
+      <p className="text-label text-muted">{reportStatusLabel[report.status]}</p>
+    </div>
+    <BriefDocument orgName={project.name} question={question.title} report={report} approval={approval} />
+  </div>;
 }

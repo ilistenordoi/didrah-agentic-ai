@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { reportStatusLabel } from "../BriefDocument";
 import { SourceUpload } from "../SourceUpload";
 import { useDidrahContext } from "../data/context";
 import { ClarificationAnswer, ReadinessChecklist, StartAnalysisControl } from "../QuestionReadiness";
@@ -326,60 +328,40 @@ function DecisionSection({ go }: { go: (r: Route) => void }) {
 }
 
 function OutputsSection({ go }: { go: (r: Route) => void }) {
-  const { artifacts, state, dispatch } = useStore();
-  const d = state.decision;
-  const statusLabel = { awaiting_review: ["منتظر بازبینی", "text-attention"], draft: ["پیش‌نویس", "text-human"], approved: ["تأییدشده", "text-verified"], needs_review: ["نیازمند بازبینی", "text-attention"], superseded: ["نسخه قبلی", "text-muted"] } as const;
-  if (!d)
-    return (
-      <Card className="p-5">
-        <div className="flex items-center gap-2 font-semibold text-ink-2"><Icon name="lock" />خروجی‌ها پس از ثبت تصمیم ساخته می‌شوند</div>
-        <p className="mt-2 text-label text-muted">سند استراتژی برند، بیانیه جایگاه، ارزش پیشنهادی، معماری برند، اصول، نقاط اثبات، شاخص‌ها و دستورکارهای مشتق از تصمیم شما ساخته می‌شوند.</p>
-        <Button className="mt-3" variant="primary" onClick={() => go("q-decision")}>رفتن به تصمیم</Button>
-      </Card>
-    );
-  const brand = artifacts.find((a) => !a.derivedFrom && (!a.decisionId || a.decisionId === d?.id) && (a.status === "draft" || a.status === "approved" || a.status === "needs_review" || a.status === "awaiting_review"));
-  if (!brand) return <Card className="p-5 text-label text-muted">سند این تصمیم هنوز ساخته نشده است. وقتی آماده شود، همین‌جا نمایش داده می‌شود.</Card>;
-  return (
-    <>
-      <section>
-        <SectionTitle>{brand.title} · نسخه {fa(brand.version)}</SectionTitle>
-        <Card className="p-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className={`text-label font-semibold ${statusLabel[brand.status][1]}`}>{statusLabel[brand.status][0]}</span>
-            <span className="text-label text-muted">بر پایه تصمیم «{d.choice.label}»</span>
-          </div>
-          {brand.sections && brand.sections.length > 0 && (
-            <dl className="mt-4 grid gap-3 text-body md:grid-cols-2">
-              {brand.sections.map((x) => (
-                <div key={x.label}><dt className="text-label text-muted">{x.label}</dt><dd className="m-0">{x.kind && <TrustTag kind={x.kind} />} {x.value}{x.note && <span className="text-muted"> ({x.note})</span>}</dd></div>
-              ))}
-            </dl>
-          )}
-          <div className="mt-5 flex flex-wrap gap-2">
-            {d.approval === "pending" && <Button variant="decide" onClick={() => dispatch({ type: "approve", versionId: brand.id })}>تأیید نسخه {fa(brand.version)} با نام شما</Button>}
-            <Button icon="doc" onClick={() => go("pdf")}>پیش‌نمایش دستورکار PDF</Button>
-            <Button icon="screen" onClick={() => go("meeting")}>نمای جلسه</Button>
-            <Button icon="doc" unavailableReason="تولید PDF هنوز در سرور پیاده نشده است. پیش‌نمایش در دسترس است.">دریافت PDF</Button>
-          </div>
-        </Card>
-      </section>
-      <section>
-        <SectionTitle>نسخه‌ها و خروجی‌های وابسته</SectionTitle>
-        <Card>
-          <ul className="divide-y divide-line">
-            {artifacts.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4">
-                <span className="font-semibold">{a.title} · نسخه {fa(a.version)}</span>
-                <span className={`text-label font-semibold ${statusLabel[a.status][1]}`}>{statusLabel[a.status][0]}</span>
-                <span className="grow text-label text-muted">{a.reviewReason ?? a.derivedFrom ?? a.updatedAt}</span>
-                {a.status === "needs_review" && <Button size="sm" onClick={() => dispatch({ type: "toast", text: "بازبینی دستورکار در حوزه مقصد انجام می‌شود که هنوز اجرا نمی‌شود. نسخه قبلی تأییدشده محفوظ است." })}>بازبینی</Button>}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </section>
-    </>
-  );
+  const { artifacts, state, dispatch, project, question } = useStore();
+  const { hrefFor } = useDidrahContext();
+  const decision = state.decision;
+  if (!decision) return <Card className="p-5">
+    <p>خروجی‌ها پس از ثبت تصمیم ساخته می‌شوند.</p>
+    <Button className="mt-3" variant="primary" onClick={() => go("q-decision")}>رفتن به تصمیم</Button>
+  </Card>;
+  const brand = artifacts.find(item => item.decisionId === decision.id && item.artifactType === "brand_strategy" && item.isCurrent && item.content?.format === "didrah-strategic-report-v1");
+  const related = artifacts.filter(item => item.decisionId === decision.id && item.isCurrent && item.artifactType !== "brand_strategy" && item.content?.format === "didrah-strategic-report-v1");
+  const archived = "status" in question && question.status === "archived";
+  return <section>
+    <SectionTitle>خروجی‌های تصمیم</SectionTitle>
+    <Card className="grid gap-3 p-5">
+      {!brand ? <>
+        <p>سند این تصمیم هنوز ساخته نشده است.</p>
+        {!project.isSample && !archived && question.domainId === "brand_strategy" && <div>
+          <Button variant="primary" disabled={state.busy} onClick={() => dispatch({ type: "draftReport" })}>ساخت سند استراتژی برند</Button>
+        </div>}
+      </> : <>
+        <p className="font-semibold">{brand.title} · نسخه {fa(brand.version)} · {reportStatusLabel[brand.status]}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" icon="doc" onClick={() => go("pdf")}>مشاهده سند</Button>
+          {brand.status === "approved" && !archived && <Button disabled={state.busy}
+            onClick={() => dispatch({ type: "deriveBriefs" })}>ساخت بریف ارتباطات و طراحی</Button>}
+        </div>
+      </>}
+      {related.length > 0 && <ul className="grid gap-2 border-t border-line pt-3">
+        {related.map(item => <li key={item.id} className="flex flex-wrap gap-2">
+          <Link className="font-semibold text-ai underline" href={`${hrefFor("pdf")}&artifact=${encodeURIComponent(item.id)}`}>{item.title}</Link>
+          <span>نسخه {fa(item.version)} · {reportStatusLabel[item.status]}</span>
+        </li>)}
+      </ul>}
+    </Card>
+  </section>;
 }
 
 function OptionInspector({ go }: { go: (r: Route) => void }) {
@@ -416,7 +398,7 @@ export function NextStepView({ variant = "focus", go }: { variant?: "focus" | "b
       return <NextStepCard variant={variant} tone="ai" eyebrow="بایگانی" title="این پرسش بایگانی شده است."/>;
 
     case "running":
-      return <NextStepCard variant={variant} tone="ai" eyebrow="دیدراه در حال کار است" title="اجرای تازه در حال تحلیل داده‌هاست. یافته‌های قبلی تا پایان آن در دسترس می‌مانند." why="لازم نیست منتظر بمانید؛ وقتی کار تمام شود یا پرسشی پیش بیاید، همین‌جا می‌بینید." />;
+      return <NextStepCard variant={variant} tone="ai" eyebrow="دیدراه در حال کار است" title={state.reportDrafting ? "پیش‌نویس سند استراتژی برند در حال آماده‌سازی است." : "اجرای تازه در حال تحلیل داده‌هاست. یافته‌های قبلی تا پایان آن در دسترس می‌مانند."} />;
     case "failed":
       return <NextStepCard variant={variant} tone="danger" eyebrow="خطا: اجرای آخر کامل نشد" title={`${failedStep ? `«${failedStep}» ناتمام ماند.` : "اجرا ناتمام ماند."} یافته‌های اجرای قبلی محفوظ است.`} onOpen={() => dispatch({ type: "retry" })}><Button variant="primary" disabled={state.busy || (!canStart && !state.runState)} onClick={() => dispatch({ type: "retry" })}>اجرای دوباره</Button></NextStepCard>;
     case "answer": {

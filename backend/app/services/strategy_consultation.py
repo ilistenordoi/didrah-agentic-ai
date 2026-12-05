@@ -312,9 +312,12 @@ def _cited_ids(data):
     for key, value in data.items():
         if key in {"evidence_source_ids", "source_ids", "cited_source_ids"}:
             yield from value or []
-        elif key in {"alternatives", "contradictions"}:
-            for item in value or []:
-                yield from _cited_ids(item)
+        elif isinstance(value, dict):
+            yield from _cited_ids(value)
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    yield from _cited_ids(item)
 
 
 def _clean_stage_scripts(data, manager_words, candidates):

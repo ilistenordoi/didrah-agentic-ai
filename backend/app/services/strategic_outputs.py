@@ -7,6 +7,7 @@ from app.core.access import require_scoped_project
 from app.models.analysis_run import AnalysisRun
 from app.models.intelligence import PersistedAlternative, AnalysisDecision, Artifact, ArtifactVersion, ArtifactDependency, ArtifactEvent
 from app.services.domains import DOMAINS
+from app.schemas.report import REPORT_FORMAT
 
 
 def scoped(session, model, project_id, record_id):
@@ -66,7 +67,7 @@ def invalidate(session, project_id, changed_artifact, actor):
             event(session,current,actor,'upstream_changed',{'triggerArtifactId':str(changed_artifact),'upstreamVersionId':str(edge.upstream_id)})
 
 
-def create_artifact(session, project_id, data, access, artifact_id=None):
+def create_artifact(session, project_id, data, access, artifact_id=None, *, commit=True, trusted_report=False):
     # Project row serializes graph/version mutations, including competing approvals.
     project = require_scoped_project(session,project_id,access)
     session.refresh(project,with_for_update=True)
@@ -80,8 +81,23 @@ def create_artifact(session, project_id, data, access, artifact_id=None):
         artifact = scoped(session,Artifact,project_id,artifact_id)
         if artifact.domain_id != decision.domain_id or artifact.artifact_type != data.artifact_type:
             raise HTTPException(409,'Artifact identity cannot change between versions')
+        if not trusted_report:
+            from app.services.strategic_reports import validate_report_revision
+
+            previous = session.scalar(select(ArtifactVersion).where(
+                ArtifactVersion.project_id == project_id, ArtifactVersion.artifact_id == artifact.id,
+                ArtifactVersion.version == artifact.current_version,
+            ))
+            if data.expected_version_id is not None and previous.id != data.expected_version_id:
+                raise HTTPException(409, "نسخه جاری سند تغییر کرده است. صفحه را دوباره بارگیری کنید.")
+            if previous.content.get("format") == REPORT_FORMAT:
+                validate_report_revision(session, previous, data, decision)
+            elif data.content.get("format") == REPORT_FORMAT:
+                raise HTTPException(422, "سند راهبردی باید از مسیر پرسش ساخته شود.")
         artifact.current_version += 1
     else:
+        if not trusted_report and data.content.get("format") == REPORT_FORMAT:
+            raise HTTPException(422, "سند راهبردی باید از مسیر پرسش ساخته شود.")
         artifact = Artifact(project_id=project_id,domain_id=decision.domain_id,artifact_type=data.artifact_type,current_version=1)
         session.add(artifact); session.flush()
     upstreams = [scoped(session,ArtifactVersion,project_id,v) for v in set(data.upstream_version_ids)]
@@ -109,17 +125,23 @@ def create_artifact(session, project_id, data, access, artifact_id=None):
     session.flush()
     event(session,version,access.actor_id,'draft_created',{})
     if artifact_id: invalidate(session,project_id,artifact.id,access.actor_id)
-    session.commit(); session.refresh(version)
+    if commit:
+        session.commit()
+        session.refresh(version)
     return version
 
 
-def approve_artifact(session, project_id, version_id, access):
+def approve_artifact(session, project_id, version_id, access, reviewer_note=None):
     project = require_scoped_project(session,project_id,access)
     session.refresh(project,with_for_update=True)
     version = scoped(session,ArtifactVersion,project_id,version_id)
     artifact = scoped(session,Artifact,project_id,version.artifact_id)
     if version.version != artifact.current_version or version.state not in {'draft','awaiting_review','needs_review'}:
         raise HTTPException(409,'Only a current reviewable version can be approved')
+    if version.content.get("format") == REPORT_FORMAT:
+        decision = scoped(session, AnalysisDecision, project_id, version.decision_id)
+        if decision.superseded_by_id is not None:
+            raise HTTPException(409, "این سند بر پایه تصمیم جاری نیست.")
     dependencies = session.scalars(select(ArtifactDependency).where(ArtifactDependency.downstream_id == version.id)).all()
     for dependency in dependencies:
         upstream = scoped(session,ArtifactVersion,project_id,dependency.upstream_id)
@@ -130,6 +152,6 @@ def approve_artifact(session, project_id, version_id, access):
         previous.state = 'superseded'
         event(session,previous,access.actor_id,'superseded',{'replacementVersionId':str(version.id)})
     version.state = 'approved'
-    event(session,version,access.actor_id,'approved',{})
+    event(session,version,access.actor_id,'approved',{'reviewerNote': reviewer_note} if reviewer_note else {})
     session.commit(); session.refresh(version)
     return version

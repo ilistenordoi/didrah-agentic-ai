@@ -40,7 +40,7 @@ function EvidenceDots({ sourced, missing, against }: { sourced: number; missing:
  * decision with its next step, then what changed, what needs review and the other questions.
  */
 export function DeskScreen({ go }: { go: (r: Route) => void }) {
-  const { next, stageStates, questions, artifacts, options, findings, evidenceLinks, evidenceGaps, hasEvidenceLinks, numbers, run, dispatch, project, question, domains, activity, openQuestion } = useStore();
+  const { next, stageStates, questions, artifacts, options, findings, evidenceLinks, evidenceGaps, hasEvidenceLinks, numbers, run, state, dispatch, project, question, domains, activity, openQuestion } = useStore();
   const q = question.shortTitle ?? question.title;
   const reviews = artifacts.filter((a) => a.status === "needs_review");
   const domainName = (id: string) => domains.find((d) => d.id === id)?.name ?? id;
@@ -70,6 +70,9 @@ export function DeskScreen({ go }: { go: (r: Route) => void }) {
           <button type="button" onClick={() => go("q-overview")} className="press rounded-control text-start text-question font-bold leading-[1.6] hover:text-ai">{question.title}</button>
           <StageProgress states={stageStates} onSelect={(s) => go(stageRoute[s])} />
           <NextStepView go={go} />
+          {next.kind !== "done" && artifacts.some(item => item.artifactType === "brand_strategy" && item.isCurrent
+            && item.decisionId === state.decision?.id && item.content?.format === "didrah-strategic-report-v1") &&
+            <div><Button icon="doc" onClick={() => go("pdf")}>پیش‌نمایش PDF</Button></div>}
         </div>
         <aside className="grid content-start gap-3 border-line bg-raised p-5 max-lg:border-t lg:border-s lg:p-6">
           <div className="text-label font-semibold text-muted">{fa(options.length)} گزینه{hasEvidenceLinks ? " و پشتوانه هرکدام" : ""}</div>

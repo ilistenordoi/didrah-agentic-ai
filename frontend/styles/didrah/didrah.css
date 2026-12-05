@@ -95,3 +95,28 @@
   font-size: var(--type-body);
   min-height: 100dvh;
 }
+
+@page didrah-report {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  body:has(.didrah-report) .min-h-dvh, .didrah-port:has(.didrah-report) { min-height: 0; }
+  .didrah-report-screen { padding: 0; min-height: 0; background: white; }
+  .didrah-report {
+    page: didrah-report;
+    display: block;
+    margin: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: white;
+    color: black;
+    direction: rtl;
+  }
+  .didrah-report section, .didrah-report footer { margin-block-start: 4mm; }
+  .didrah-report h1, .didrah-report h2 { break-after: avoid; }
+  .didrah-report .didrah-report-header, .didrah-report tr { break-inside: avoid; }
+}

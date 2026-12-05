@@ -8,7 +8,7 @@ import { DeskScreen } from "./screens/Desk";
 import { NewQuestionScreen } from "./screens/NewQuestion";
 import { QuestionScreen } from "./screens/Question";
 import { LedgerScreen, LibraryScreen, MapScreen } from "./screens/Project";
-import { MeetingScreen, PdfScreen, PhoneScreen } from "./screens/Brief";
+import { MeetingScreen, PdfScreen, PhoneScreen, ReportScreen } from "./screens/Brief";
 import type { SpineSection } from "@/lib/didrah/types";
 
 const sections: SpineSection[] = ["overview", "context", "evidence", "findings", "options", "decision", "outputs"];
@@ -35,7 +35,7 @@ export function BriefPage() {
   const view = useSearchParams().get("view");
   return (
     <DidrahGate>
-      {view === "phone" ? <PhoneScreen go={go} /> : view === "print" ? <PdfScreen go={go} /> : <MeetingScreen go={go} />}
+      {view === "report" ? <ReportScreen go={go} /> : view === "phone" ? <PhoneScreen go={go} /> : view === "print" ? <PdfScreen go={go} /> : <MeetingScreen go={go} />}
     </DidrahGate>
   );
 }

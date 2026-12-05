@@ -97,3 +97,10 @@ Phase 2 adds an additive source-version readiness report and a minimal persisten
 The fixed persistent workflow prepares project-scoped evidence and a bounded deterministic calculation before staged consultation. Assessment, critical analysis and alternatives are validated separately. Partial runs cannot be used to approve an analysis-linked decision. Adaptive investigation is explicit opt-in and uses the same scoped, readiness-controlled tools under bounded execution. The legacy consultation endpoint remains available for ephemeral requests.
 
 Phase 3E separates row counts from confirmed additive metrics, adds bounded recovery for a uniquely discovered table ID, strengthens simple metric/provenance checks, and can recover an omitted evidence assessment in the existing critical-analysis call. See [evaluation results and limits](evaluation-phase3c.md#phase-3e-follow-up). Phase 3D was live and exposed failures; Phase 3E corrections have been verified with mocks and disposable PostgreSQL. Live model reliability, broad semantic claim verification, richer reconciliation UI and production identity lifecycle remain open.
+
+
+### Strategic report and derived briefs
+
+The current Brand Strategy decision provides the report’s diagnosis, positioning, assumptions, gaps, caveats, evidence and calculation provenance. The report endpoint requests six proposed sections through the existing provider budget and validates their citations and numeric claims against the decision. Persian prose gets one budgeted retry for invalid script. Further invalid characters are removed and logged as a limitation. Drafts require manager approval. Reviewer notes are recorded with the approval event.
+
+An approved current brand report can produce draft communications and design briefs. These reuse approved sections and reference the exact upstream version. A newer brand version flags both briefs for review. The question’s report view supports manager edits as new versions and browser printing to A4 PDF.
