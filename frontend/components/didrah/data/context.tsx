@@ -28,7 +28,6 @@ export type Action =
   | { type: "approve"; versionId?: string }
   | { type: "start"; adaptive: boolean }
   | { type: "continue"; clarificationId: string; answer: string }
-  | { type: "attach"; fileId: string; category?: string }
   | { type: "detach"; fileId: string }
   | { type: "retry" }
   | { type: "selectNumber"; id: string | null }
@@ -111,15 +110,17 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
   }, [project, reload, runningRequest, serverRunning, w]);
 
   const run = useCallback(async (call: () => Promise<unknown>, ok?: string, startsRun = false) => {
-    if (lock.current) return;
+    if (lock.current) return false;
     lock.current = true;
     setBusy(true);
     if (startsRun) setRunningRequest(true);
     try {
       await call();
       if (ok) setToast(ok);
+      return true;
     } catch (e) {
       setToast(e instanceof Error ? e.message : "این کار انجام نشد. دوباره تلاش کنید.");
+      return false;
     } finally {
       if (startsRun && questionId) {
         try {
@@ -135,6 +136,12 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
       setBusy(false);
     }
   }, [adapter, projectId, questionId, reload]);
+
+  const attachSource = useCallback(async (fileId: string, category?: string) => {
+    const attach = adapter.attachSource;
+    if (!questionId || !attach) return false;
+    return run(() => attach(projectId, questionId, fileId, category));
+  }, [adapter, projectId, questionId, run]);
 
   /** Saves a question and resolves with it (null on failure, with the error shown as a toast). */
   const createQuestion = useCallback(async (title: string, domainId: DomainId, context?: string): Promise<QuestionSummary | null> => {
@@ -166,9 +173,6 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
           void run(() => adapter.continueAnalysis!(projectId, qid, runId,
             { clarificationId: a.clarificationId, answer: a.answer }), undefined, true);
         }
-        return;
-      case "attach":
-        if (adapter.attachSource) void run(() => adapter.attachSource!(projectId, qid, a.fileId, a.category));
         return;
       case "detach":
         if (adapter.detachSource) void run(() => adapter.detachSource!(projectId, qid, a.fileId));
@@ -266,7 +270,7 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
         : project.status === "loading" || (questionId && (!ws || ws.status === "loading")) ? { status: "loading" }
           : { status: "ready", data: null };
 
-  return { status, derived, state, dispatch, go, hrefFor, openQuestion, createQuestion, reload, project: project.status === "ready" ? project.data : null, suggestDomain: adapter.suggestDomain };
+  return { status, derived, state, dispatch, go, hrefFor, openQuestion, createQuestion, attachSource, reload, project: project.status === "ready" ? project.data : null, suggestDomain: adapter.suggestDomain };
 }
 
 type Ctx = ReturnType<typeof useDidrahValue>;

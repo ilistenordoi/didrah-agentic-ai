@@ -52,7 +52,7 @@ export function QuestionScreen({ route, go }: { route: Route; go: (r: Route) => 
           {showBar && <NextStepView variant="bar" go={go} />}
           {section === "overview" && <OverviewSection go={go} />}
           {section === "context" && <ContextSection go={go} />}
-          {section === "evidence" && <EvidenceSection />}
+          {section === "evidence" && <EvidenceSection key={question.id} />}
           {section === "findings" && <FindingsSection go={go} />}
           {section === "options" && <OptionsSection go={go} />}
           {section === "decision" && <DecisionSection go={go} />}
@@ -102,12 +102,13 @@ function ContextSection({ go }: { go: (r: Route) => void }) {
 function EvidenceSection() {
   const { needs, dispatch, sources, sourcePreview, readiness, project } = useStore();
   const [compact, setCompact] = useState(true);
+  const [fileId, setFileId] = useState("");
   const { reload } = useDidrahContext();
   const readinessStyling = { unknown: { label: "بازبینی نشده", cls: "text-muted", icon: "file" as const }, ready: { label: "آماده", cls: "text-verified", icon: "done" as const }, issues: { label: "نیازمند بررسی", cls: "text-attention", icon: "warn" as const }, checking: { label: "در حال بررسی", cls: "text-ai", icon: "spinner" as const }, unsupported: { label: "پشتیبانی نمی‌شود", cls: "text-muted", icon: "x" as const } };
   return (
     <>
-      {!project.isSample && <SourceUpload key={project.id} projectId={project.id} onChange={reload} />}
-      <ReadinessChecklist/>
+      {!project.isSample && <SourceUpload key={project.id} projectId={project.id} onChange={reload} onUploaded={file => setFileId(file.id)} />}
+      <ReadinessChecklist fileId={fileId} setFileId={setFileId} />
       {readiness && <p className="text-label text-muted">
         <a className="underline" href={`/projects/${encodeURIComponent(project.id)}/sources`}>بارگذاری و پردازش فایل‌ها در منابع پروژه</a>
       </p>}

@@ -118,9 +118,10 @@ test("an unscripted question without a domain suggestion still exposes all domai
   const { adapter } = adapterFor({});
   assert.equal(adapter.suggestDomain("آیا قیمت را نسبت به رقیب ارزان‌تر کاهش دهیم؟"), null);
   const screen = readFileSync(new URL("../components/didrah/screens/NewQuestion.tsx", import.meta.url), "utf8");
-  assert.match(screen, /\{text\.trim\(\) && \(\s*<Card/);
-  assert.match(screen, /حوزه‌ای پیشنهاد نشد؛ خودتان انتخاب کنید/);
-  assert.match(screen, /role="radiogroup"[\s\S]*choices\.map[\s\S]*setPicked\(domain\.id\)/);
+  const picker = readFileSync(new URL("../components/didrah/DomainPicker.tsx", import.meta.url), "utf8");
+  assert.match(screen, /\{text\.trim\(\) && <DomainPicker/);
+  assert.match(picker, /حوزه‌ای پیشنهاد نشد؛ خودتان انتخاب کنید/);
+  assert.match(picker, /choices\.map[\s\S]*type="radio"[\s\S]*onSelect\(domain\.id\)/);
 });
 
 test("home project activity counts open questions using authoritative statuses", async () => {
@@ -144,4 +145,71 @@ test("v2 landing routes share the project index and project entry goes to the de
   assert.match(entry, /redirect\([^\n]*\/desk/);
   assert.doesNotMatch(entry, /legacy|searchParams/);
   assert.match(file("../components/didrah/Shell.tsx"), /hrefFor && primaryNav\.map/);
+});
+
+test("home creates and names the project before saving the selected first draft", async () => {
+  const calls = [];
+  const adapter = createDidrahAdapter("http://localhost:8000/api/v1", async (url, init) => {
+    const path = new URL(url).pathname;
+    const body = JSON.parse(init.body);
+    calls.push([path, init.method, body]);
+    return new Response(JSON.stringify(path.endsWith("/questions")
+      ? { id: "q", projectId: "p", title: body.title, domainId: body.domainId, updatedAt: "2026-12-01" }
+      : { id: "p", title: "Test", issueDescription: "Question", strategyPath: "brand",
+        status: "draft", createdAt: "2026-12-01", updatedAt: "2026-12-01" }));
+  });
+  const progress = { projectId: null, named: false };
+  assert.deepEqual(await adapter.saveFirstQuestion(progress, {
+    projectName: "Test", question: "Question", context: "Context", domainId: "brand_strategy",
+  }), { projectId: "p", questionId: "q" });
+  assert.deepEqual(calls, [
+    ["/api/v1/projects", "POST", { issueDescription: "Question" }],
+    ["/api/v1/projects/p", "PATCH", { title: "Test" }],
+    ["/api/v1/projects/p/questions", "POST", { title: "Question", domainId: "brand_strategy", framing: { context: "Context" } }],
+  ]);
+});
+
+test("home never silently chooses a domain and retries a failed draft in the same project", async () => {
+  const calls = [];
+  let fail = true;
+  const adapter = createDidrahAdapter("http://localhost:8000/api/v1", async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push([path, init.method]);
+    if (path.endsWith("/questions")) {
+      return fail ? new Response("{}", { status: 422 }) : Response.json({
+        id: "q", projectId: "p", title: "Brand question", domainId: "brand_strategy", updatedAt: "2026-12-01",
+      });
+    }
+    return Response.json({ id: "p", title: "Test", issueDescription: "Brand question", strategyPath: "brand",
+      status: "draft", createdAt: "2026-12-01", updatedAt: "2026-12-01" });
+  });
+  const progress = { projectId: null, named: false };
+  const input = { projectName: "Test", question: "Brand question", domainId: null };
+  assert.equal(adapter.suggestDomain(input.question).domainId, "brand_strategy");
+  await assert.rejects(adapter.saveFirstQuestion(progress, input), /حوزه پرسش را انتخاب کنید/);
+  assert.deepEqual(calls, []);
+
+  const selected = { ...input, domainId: "brand_strategy" };
+  await assert.rejects(adapter.saveFirstQuestion(progress, selected), /اطلاعات ارسالی معتبر نیست/);
+  assert.deepEqual(progress, { projectId: "p", named: true });
+  fail = false;
+  await adapter.saveFirstQuestion(progress, selected);
+  assert.deepEqual(calls, [
+    ["/api/v1/projects", "POST"], ["/api/v1/projects/p", "PATCH"],
+    ["/api/v1/projects/p/questions", "POST"], ["/api/v1/projects/p/questions", "POST"],
+  ]);
+  const screen = readFileSync(new URL("../components/didrah/screens/Projects.tsx", import.meta.url), "utf8");
+  assert.match(screen, /role="alert"[^>]*>\{saveError\}/);
+  assert.match(screen, /saveError \? "تلاش دوباره"/);
+  assert.match(screen, /\?section=evidence/);
+});
+
+test("new upload selects the file for attachment and only successful attachment clears it", () => {
+  const evidence = readFileSync(new URL("../components/didrah/screens/Question.tsx", import.meta.url), "utf8");
+  const readiness = readFileSync(new URL("../components/didrah/QuestionReadiness.tsx", import.meta.url), "utf8");
+  assert.match(evidence, /onUploaded=\{file => setFileId\(file.id\)\}/);
+  assert.match(readiness, /هنوز فایلی در این پروژه نیست؛ اول بارگذاری کنید/);
+  assert.match(readiness, /ابتدا یک فایل را از فهرست انتخاب کنید/);
+  assert.match(readiness, /unavailableReason=\{attachReason\}/);
+  assert.match(readiness, /if \(await attachSource\(fileId, category \|\| undefined\)\) setFileId\(""\)/);
 });

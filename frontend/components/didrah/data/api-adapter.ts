@@ -1,11 +1,16 @@
 import { createApiRequest, DidrahApiError } from "../../../lib/api-http";
 import { createProjectApi, projectApiBaseUrl } from "../../../lib/project-api";
-import { suggestStrategicDomain } from "../../../lib/strategic-domains";
+import { listStrategicDomains, suggestStrategicDomain } from "../../../lib/strategic-domains";
 import { analysisStatusLabel } from "../../../lib/workspace-navigation";
 import { formatDate, formatNumber } from "../../../lib/didrah/format";
 import type { DecisionRecord, Domain, EvidenceFile, NumberValue, QuestionSummary } from "../../../lib/didrah/types";
 import type { ProjectData, QuestionReadiness, QuestionWorkspace } from "../../../lib/didrah/workspace";
 import type { DidrahAdapter } from "./adapter";
+
+export interface FirstQuestionProgress {
+  projectId: string | null;
+  named: boolean;
+}
 
 export interface ContinueInput {
   clarificationId: string;
@@ -87,7 +92,26 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
   const adapter = {
     listProjects: projects.list,
     createProject: projects.create,
-    nameProject: (id: string, title: string) => projects.update(id, { title }),
+    async listDomains(): Promise<Domain[]> {
+      return (await listStrategicDomains(baseUrl, fetcher)).map(domain => ({
+        id: domain.id, name: domain.label, availability: domain.status === "reference_mvp" ? "live" : "preview",
+      }));
+    },
+    async saveFirstQuestion(progress: FirstQuestionProgress, input: {
+      projectName: string; question: string; context?: string; domainId: Domain["id"] | null;
+    }): Promise<{ projectId: string; questionId: string }> {
+      if (!input.domainId) throw new Error("حوزه پرسش را انتخاب کنید.");
+      const projectId = progress.projectId ?? (await projects.create(input.question)).id;
+      progress.projectId = projectId;
+      if (!progress.named) {
+        await projects.update(projectId, { title: input.projectName });
+        progress.named = true;
+      }
+      const question = await adapter.createQuestion(projectId, {
+        title: input.question, domainId: input.domainId, context: input.context,
+      });
+      return { projectId, questionId: question.id };
+    },
     async projectActivity(id: string) {
       const row = await request<{ id: string; questions: Array<{ status?: string; updatedAt: string }>;
         activity?: Array<{ at: string }> | null }>(project(id) + "/workspace", undefined, 15_000);

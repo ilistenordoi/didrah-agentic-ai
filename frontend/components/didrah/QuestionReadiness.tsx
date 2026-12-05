@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useDidrah } from "./data/context";
+import { useId, useState } from "react";
+import { useDidrah, useDidrahContext } from "./data/context";
 import { Button, Card } from "./ui";
 
 const labels: Record<string, string> = {
@@ -20,13 +20,18 @@ export function StartAnalysisControl() {
   </div>;
 }
 
-export function ReadinessChecklist() {
+export function ReadinessChecklist({ fileId, setFileId }: { fileId: string; setFileId: (id: string) => void }) {
   const { readiness, sources, dispatch, state, canStart, question } = useDidrah();
-  const [fileId, setFileId] = useState("");
+  const { attachSource } = useDidrahContext();
+  const attachHintId = useId();
   const [category, setCategory] = useState("");
   if (!readiness) return null;
   const attached = new Set(readiness.files.map(file => file.fileId));
   const options = sources.filter(file => !attached.has(file.id));
+  const attachReason = options.some(file => file.id === fileId) ? undefined
+    : sources.length === 0 ? "هنوز فایلی در این پروژه نیست؛ اول بارگذاری کنید"
+    : options.length === 0 ? "همه فایل‌های پروژه پیوست شده‌اند"
+    : "ابتدا یک فایل را از فهرست انتخاب کنید";
   const needs = [...readiness.needed.required, ...readiness.needed.optional];
   const archived = "status" in question && question.status === "archived";
   return <Card className="grid gap-3 p-4">
@@ -43,11 +48,12 @@ export function ReadinessChecklist() {
       <span>{file.readable ? "خواندنی" : "نیازمند پردازش"}</span>
       <Button size="sm" disabled={state.busy || archived} onClick={() => dispatch({ type: "detach", fileId: file.fileId })}>جدا کردن منبع</Button>
     </div>)}
-    {!archived && <form className="grid gap-2" onSubmit={event => {
+    {!archived && <form className="grid gap-2" onSubmit={async event => {
       event.preventDefault();
-      if (options.some(file => file.id === fileId)) dispatch({ type: "attach", fileId, category: category || undefined });
+      if (attachReason || state.busy) return;
+      if (await attachSource(fileId, category || undefined)) setFileId("");
     }}>
-      <label>منبع پروژه <select className="border border-line rounded-control p-2" value={fileId}
+      <label>منبع پروژه <select className="border border-line rounded-control p-2" value={fileId} disabled={state.busy}
         onChange={event => setFileId(event.currentTarget.value)}>
         <option value="">انتخاب فایل</option>
         {options.map(file => <option value={file.id} key={file.id}>{file.fileName}</option>)}
@@ -57,7 +63,9 @@ export function ReadinessChecklist() {
         <option value="">بدون دسته</option>
         {needs.map(item => <option key={item.category} value={item.category}>{labels[item.category] ?? item.category}</option>)}
       </select></label>
-      <Button type="submit" disabled={!options.some(file => file.id === fileId) || state.busy}>پیوست منبع</Button>
+      <Button type="submit" unavailableReason={attachReason} disabled={state.busy}
+        aria-describedby={attachReason ? attachHintId : undefined}>پیوست منبع</Button>
+      {attachReason && <p id={attachHintId} className="text-label text-muted">{attachReason}</p>}
     </form>}
     {readiness.blockedReason && <p className="text-label text-muted" role="status">{readiness.blockedReason}</p>}
     {canStart && <StartAnalysisControl/>}

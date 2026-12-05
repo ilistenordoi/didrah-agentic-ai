@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isBackendModeEnabled, type Project } from "@/lib/project-api";
 import { fa, formatDate } from "@/lib/didrah/format";
-import { apiAdapter } from "../data/api-adapter";
+import { DomainPicker } from "../DomainPicker";
+import type { Domain, DomainId } from "@/lib/didrah/types";
+import { apiAdapter, type FirstQuestionProgress } from "../data/api-adapter";
 import { Button, Card, Label } from "../ui";
 
 const statusLabels = { draft: "پیش‌نویس", "in-progress": "در حال بررسی", completed: "تکمیل‌شده" };
@@ -20,12 +22,22 @@ export function ProjectsScreen() {
   const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState("");
   const [busy, setBusy] = useState(false);
-  const created = useRef<string | null>(null);
+  const [projectNamed, setProjectNamed] = useState(false);
+  const [domains, setDomains] = useState<Domain[]>([]);
+  const [domainError, setDomainError] = useState("");
+  const [question, setQuestion] = useState("");
+  const [domainId, setDomainId] = useState<DomainId | null>(null);
+  const progress = useRef<FirstQuestionProgress>({ projectId: null, named: false });
+  const suggestion = apiAdapter.suggestDomain(question);
   const saving = useRef(false);
 
   useEffect(() => {
     if (!isBackendModeEnabled) return;
     let live = true;
+    void apiAdapter.listDomains().then(
+      result => { if (live) setDomains(result); },
+      (failure: Error) => { if (live) setDomainError(failure.message); },
+    );
     void apiAdapter.listProjects().then(async rows => {
       if (!live) return;
       setProjects(rows);
@@ -44,20 +56,29 @@ export function ProjectsScreen() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const title = String(form.get("title") ?? "").trim();
-    const issue = String(form.get("issue") ?? "").trim();
+    const strategicQuestion = question.trim();
+    const context = String(form.get("context") ?? "").trim();
     if (saving.current) return;
-    if (!title || !issue) { setSaveError("نام و شرح مسئله پروژه را وارد کنید."); return; }
+    if (!title || !strategicQuestion || !domainId || !domains.some(domain => domain.id === domainId)) {
+      setSaveError("نام پروژه و پرسش راهبردی را وارد کنید و حوزه را انتخاب کنید.");
+      return;
+    }
     saving.current = true;
     setBusy(true);
     setSaveError("");
     try {
-      created.current ??= (await apiAdapter.createProject(issue)).id;
-      await apiAdapter.nameProject(created.current, title);
-      router.push(`/projects/${encodeURIComponent(created.current)}/desk`);
+      const result = await apiAdapter.saveFirstQuestion(progress.current, {
+        projectName: title, question: strategicQuestion, context: context || undefined, domainId,
+      });
+      router.push(`/projects/${encodeURIComponent(result.projectId)}/questions/${encodeURIComponent(result.questionId)}?section=evidence`);
     } catch (failure) {
-      setSaveError(created.current
-        ? "پروژه ساخته شد، اما نام آن ثبت نشد. برای ثبت نام دوباره تلاش کنید."
-        : failure instanceof Error ? failure.message : "ایجاد پروژه ناموفق بود.");
+      const message = failure instanceof Error ? failure.message : "ذخیره پروژه و پرسش ناموفق بود.";
+      setProjectNamed(progress.current.named);
+      if (progress.current.projectId) setAttempt(previous => previous + 1);
+      const saved = progress.current.projectId
+        ? progress.current.named ? "پروژه ذخیره شد، اما پرسش ثبت نشد. " : "پروژه ایجاد شد، اما نام آن ثبت نشد. "
+        : "";
+      setSaveError(saved + message);
     } finally {
       saving.current = false;
       setBusy(false);
@@ -70,11 +91,22 @@ export function ProjectsScreen() {
       <Card className="p-5">
         <h2 className="text-sub font-bold">پروژه تازه</h2>
         <form className="mt-3 grid gap-3" onSubmit={submit}>
-          <label>نام پروژه<input className={field} name="title" required maxLength={160} /></label>
-          <label>شرح مسئله<textarea className={field} name="issue" required maxLength={20000} rows={3} /></label>
-          <p className="text-label text-muted">حوزه: استراتژی برند</p>
+          <label>نام پروژه<input className={field} name="title" required maxLength={160} readOnly={busy || projectNamed} /></label>
+          <label>پرسش راهبردی شما<textarea className={field} value={question} onChange={event => {
+            setQuestion(event.currentTarget.value);
+            setDomainId(null);
+          }} required maxLength={300} rows={3} readOnly={busy} /></label>
+          <label>زمینه سازمان (اختیاری)<textarea className={field} name="context" rows={2} readOnly={busy} /></label>
+          {question.trim() && (domains.length > 0
+            ? <DomainPicker domains={domains} suggestion={suggestion} selected={domainId} onSelect={setDomainId} disabled={busy} />
+            : domainError ? <div role="alert">{domainError}{" "}<Button onClick={() => {
+              setDomainError(""); setAttempt(previous => previous + 1);
+            }}>تلاش دوباره</Button></div> : <p role="status">در حال دریافت حوزه‌های راهبردی…</p>)}
           {saveError && <p role="alert" className="text-danger">{saveError}</p>}
-          <div><Button type="submit" variant="primary" disabled={busy}>{busy ? "در حال ثبت…" : "ساخت پروژه"}</Button></div>
+          <div><Button type="submit" variant="primary" disabled={busy}
+            unavailableReason={!domainId ? "حوزه پرسش را انتخاب کنید." : undefined}>
+            {busy ? "در حال ثبت…" : saveError ? "تلاش دوباره" : "ساخت پروژه و ثبت پرسش"}
+          </Button></div>
         </form>
       </Card>
       {error ? <Card className="grid gap-3 p-5"><p role="alert">{error}</p><div>

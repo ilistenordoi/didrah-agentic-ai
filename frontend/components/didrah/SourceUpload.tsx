@@ -11,8 +11,8 @@ const labels: Record<Status, string> = {
 };
 type Row = { name: string; status: Status; file?: ProjectFile; error?: string };
 
-export function SourceUpload({ projectId, onChange, showLibrary = false }: {
-  projectId: string; onChange: () => void; showLibrary?: boolean;
+export function SourceUpload({ projectId, onChange, onUploaded, showLibrary = false }: {
+  projectId: string; onChange: () => void; onUploaded?: (file: ProjectFile) => void; showLibrary?: boolean;
 }) {
   const [library, setLibrary] = useState<Record<string, Row>>({});
   const [updates, setUpdates] = useState<Record<string, Row>>({});
@@ -21,6 +21,8 @@ export function SourceUpload({ projectId, onChange, showLibrary = false }: {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState("");
 
   useEffect(() => {
     if (!showLibrary) return;
@@ -74,6 +76,7 @@ export function SourceUpload({ projectId, onChange, showLibrary = false }: {
         delete next.pending;
         return next;
       });
+      onUploaded?.(file);
       onChange();
       await prepare(file);
     } catch (failure) {
@@ -84,15 +87,19 @@ export function SourceUpload({ projectId, onChange, showLibrary = false }: {
 
   const rows = Object.entries({ ...library, ...updates });
   return <Card className="grid gap-3 p-4">
-    <label className="grid gap-2 font-semibold">بارگذاری فایل
-      <input type="file" accept=".csv,.xlsx,.pdf,.docx,.txt,.md" disabled={busy}
-        className="w-full text-label file:me-3 file:rounded-control file:border-0 file:bg-ai-soft file:px-3 file:py-2 file:text-ai"
+    <div className="flex flex-wrap items-center gap-3">
+      <input ref={fileInput} type="file" accept=".csv,.xlsx,.pdf,.docx,.txt,.md" hidden disabled={busy}
         onChange={event => {
           const selected = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (selected) void upload(selected);
+          if (selected) {
+            setFileName(selected.name);
+            void upload(selected);
+          }
         }} />
-    </label>
+      <Button icon="file" disabled={busy} onClick={() => fileInput.current?.click()}>انتخاب فایل</Button>
+      <bdi className="break-all text-label text-muted" role="status">{fileName || "فایلی انتخاب نشده"}</bdi>
+    </div>
     {showLibrary && loading && <p role="status">در حال دریافت فایل‌ها…</p>}
     {loadError && <div role="alert" className="text-danger">{loadError}{" "}
       <Button size="sm" onClick={() => { setLoadError(""); setLoading(true); setAttempt(value => value + 1); }}>تلاش دوباره</Button>
