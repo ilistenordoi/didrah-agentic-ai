@@ -14,11 +14,16 @@ const initializeTheme = `(() => {
 export const metadata: Metadata = {
   title: 'دیدراه | تصمیم‌سازی راهبردی',
   description: 'فضای مدیریت و تصمیم‌سازی راهبردی دیدراه',
-  icons: { icon: '/brand/favicon.svg' },
+  icons: { icon: '/didrah-favicon.svg' },
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="fa" dir="rtl" suppressHydrationWarning>
-    <head><script dangerouslySetInnerHTML={{ __html: initializeTheme }}/></head>
+    <head>
+      <script dangerouslySetInnerHTML={{ __html: initializeTheme }}/>
+      {/* JetBrains Mono is used by the port for identifiers. */}
+      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap"/>
+    </head>
     <body><AppShell>{children}</AppShell></body>
   </html>;
 }

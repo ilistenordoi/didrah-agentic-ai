@@ -122,7 +122,7 @@ export function ManagementDashboard() {
       setError('پرسش برای انتقال موقت در این مرورگر ذخیره نشد. تنظیمات ذخیره‌سازی مرورگر را بررسی کنید.');
       return;
     }
-    router.push(`/projects/${encodeURIComponent(project.id)}`);
+    router.push(`/projects/${encodeURIComponent(project.id)}/legacy`);
   }
 
   async function createAndContinue() {
@@ -138,7 +138,7 @@ export function ManagementDashboard() {
         setError('پروژه ساخته شد، اما پرسش برای انتقال موقت ذخیره نشد. می‌توانید پروژه را باز و پرسش را در بخش مشاوره وارد کنید.');
         return;
       }
-      router.push(`/projects/${encodeURIComponent(project.id)}`);
+      router.push(`/projects/${encodeURIComponent(project.id)}/legacy`);
     } catch (reason) {
       setError(apiMessage(reason));
     } finally {

@@ -34,6 +34,26 @@ function subscribeTheme(listener: () => void) {
 function isDark() { return document.documentElement.dataset.theme === 'dark'; }
 function lightServerTheme() { return false; }
 
+export function AccessTokenField() {
+  return isBackendModeEnabled && <details className="handoff-access">
+            <summary>دسترسی</summary>
+            <form onSubmit={event => {
+              event.preventDefault();
+              const token = String(new FormData(event.currentTarget).get('token') ?? '').trim();
+              try {
+                if (token) sessionStorage.setItem(apiTokenStorageKey, token);
+                else sessionStorage.removeItem(apiTokenStorageKey);
+                window.location.reload();
+              } catch {
+                window.alert('ذخیره توکن در این مرورگر در دسترس نیست.');
+              }
+            }}>
+              <label>توکن دسترسی <input name="token" type="password" autoComplete="off" maxLength={1000}/></label>
+              <button type="submit" className="secondary-button">ورود / خروج با ورودی خالی</button>
+            </form>
+          </details>;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const projectPath = pathname.startsWith('/projects/') ? pathname.split('/').slice(0, 3).join('/') : null;
@@ -44,6 +64,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     try { localStorage.setItem('didrah-theme', next); } catch { /* The current page keeps its theme. */ }
     window.dispatchEvent(new Event(themeEvent));
   }
+
+  const portRoute = /^\/projects\/[^/]+\/(desk|ledger|map|sources|questions)(?:\/|$)/.test(pathname)
+    || pathname.startsWith('/didrah-preview');
+  if (portRoute) return <div className="didrah-port">{children}</div>;
 
   return <div className="handoff-shell">
     <a href="#main-content" className="skip-link">رفتن به محتوای اصلی</a>
@@ -60,23 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link href={projectPath ? projectPath + '?stage=history' : '/#recent-decisions'}>دفتر تصمیم‌ها</Link>
         </nav>
         <div className="handoff-header-actions">
-          {isBackendModeEnabled && <details className="handoff-access">
-            <summary>دسترسی</summary>
-            <form onSubmit={event => {
-              event.preventDefault();
-              const token = String(new FormData(event.currentTarget).get('token') ?? '').trim();
-              try {
-                if (token) sessionStorage.setItem(apiTokenStorageKey, token);
-                else sessionStorage.removeItem(apiTokenStorageKey);
-                window.location.reload();
-              } catch {
-                window.alert('ذخیره توکن در این مرورگر در دسترس نیست.');
-              }
-            }}>
-              <label>توکن دسترسی <input name="token" type="password" autoComplete="off" maxLength={1000}/></label>
-              <button type="submit" className="secondary-button">ورود / خروج با ورودی خالی</button>
-            </form>
-          </details>}
+          <AccessTokenField/>
           <button type="button" className="handoff-theme" onClick={toggleTheme} aria-pressed={dark}
             aria-label={dark ? 'رفتن به حالت روشن' : 'رفتن به حالت تیره'} title={dark ? 'حالت روشن' : 'حالت تیره'}>
             <span aria-hidden="true">{dark ? '☀' : '☾'}</span>

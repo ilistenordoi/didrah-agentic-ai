@@ -13,6 +13,7 @@ export class DidrahApiError extends Error {
 }
 
 interface ApiErrorBody {
+  code?: unknown;
   error?: { code?: unknown; message?: unknown };
 }
 
@@ -34,6 +35,8 @@ function errorMessage(code: string, status: number, serverMessage?: string): str
   if (status === 415) return 'این نوع فایل پشتیبانی نمی‌شود.';
   if (code === 'validation_error' || status === 422) return 'اطلاعات ارسالی معتبر نیست. ورودی را بررسی کنید.';
   if (status === 400) return 'محتوا یا نام فایل معتبر نیست.';
+  if (code === 'active_run_exists') return 'یک بررسی برای این پرسش در حال انجام است.';
+  if (code === 'newer_run_available') return 'اجرای جدیدتری برای ثبت تصمیم آماده است.';
   if (code === 'conflict' || status === 409) return 'این تغییر با اطلاعات ذخیره‌شده سازگار نیست.';
   if (status === 404) return 'مورد موردنظر پیدا نشد.';
   return `ارتباط با سرویس دیدراه با خطا روبه‌رو شد (کد ${status}).`;
@@ -95,7 +98,9 @@ export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch)
 
       if (!response.ok) {
         const error = body && typeof body === 'object' ? (body as ApiErrorBody).error : undefined;
-        const code = typeof error?.code === 'string' ? error.code : `http_${response.status}`;
+        const flatCode = body && typeof body === 'object' ? (body as ApiErrorBody).code : undefined;
+        const code = typeof error?.code === 'string' ? error.code
+          : typeof flatCode === 'string' ? flatCode : `http_${response.status}`;
         const message = typeof error?.message === 'string' ? error.message : undefined;
         throw new DidrahApiError(errorMessage(code, response.status, message), response.status, code);
       }
