@@ -1,3 +1,5 @@
+import { SourceUpload } from "../SourceUpload";
+import { useDidrahContext } from "../data/context";
 import { ClarificationAnswer, ReadinessChecklist, StartAnalysisControl } from "../QuestionReadiness";
 import { useState } from "react";
 import { DecisionComposer } from "../DecisionComposer";
@@ -100,9 +102,11 @@ function ContextSection({ go }: { go: (r: Route) => void }) {
 function EvidenceSection() {
   const { needs, dispatch, sources, sourcePreview, readiness, project } = useStore();
   const [compact, setCompact] = useState(true);
+  const { reload } = useDidrahContext();
   const readinessStyling = { unknown: { label: "بازبینی نشده", cls: "text-muted", icon: "file" as const }, ready: { label: "آماده", cls: "text-verified", icon: "done" as const }, issues: { label: "نیازمند بررسی", cls: "text-attention", icon: "warn" as const }, checking: { label: "در حال بررسی", cls: "text-ai", icon: "spinner" as const }, unsupported: { label: "پشتیبانی نمی‌شود", cls: "text-muted", icon: "x" as const } };
   return (
     <>
+      {!project.isSample && <SourceUpload key={project.id} projectId={project.id} onChange={reload} />}
       <ReadinessChecklist/>
       {readiness && <p className="text-label text-muted">
         <a className="underline" href={`/projects/${encodeURIComponent(project.id)}/sources`}>بارگذاری و پردازش فایل‌ها در منابع پروژه</a>
@@ -127,11 +131,7 @@ function EvidenceSection() {
             );
           })}
         </ul>
-        {!readiness && <label className="mt-3 flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-card border-[1.5px] border-dashed border-line-2 bg-card p-4 text-center text-label text-muted hover:bg-field">
-          <span className="font-semibold text-ink-2">افزودن فایل · CSV، XLSX، PDF، DOCX</span>
-          <span>فایل‌ها پیش از تحلیل از نظر آمادگی، واحدها و دوره‌های ناقص بررسی می‌شوند.</span>
-          <input type="file" className="sr-only" onChange={() => dispatch({ type: "toast", text: "بارگذاری از این صفحه هنوز به سرویس وصل نشده است. از بخش منابع داده پروژه استفاده کنید." })} />
-        </label>}
+
       </section>
       {sourcePreview && <section>
         <SectionTitle aside={

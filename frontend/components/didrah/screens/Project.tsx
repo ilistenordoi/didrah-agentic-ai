@@ -1,4 +1,4 @@
-import { FileLibrary } from "@/components/file-library";
+import { SourceUpload } from "../SourceUpload";
 import { Icon } from "../Icon";
 import { DecisionHorizon, type HorizonEvent } from "../DecisionHorizon";
 import { Badge, StrategyBoard, type BoardCard } from "../StrategyBoard";
@@ -97,9 +97,9 @@ export function MapScreen({ go }: { go: (r: Route) => void }) {
 }
 
 export function LibraryScreen({ go }: { go: (r: Route) => void }) {
-  const { project, derived } = useDidrahContext();
+  const { project, derived, reload } = useDidrahContext();
   if (!project) return null;
-  if (!project.isSample) return <div className="mx-auto max-w-[960px] px-4 py-6"><FileLibrary projectId={project.id} /></div>;
+  if (!project.isSample) return <div className="mx-auto max-w-[960px] px-4 py-6"><h1 className="mb-4 text-title font-bold">منابع داده پروژه</h1><SourceUpload key={project.id} projectId={project.id} onChange={reload} showLibrary /></div>;
   const needs = derived?.needs ?? [];
   const sources = project.sources;
   const open = needs.filter((n) => !n.answer);

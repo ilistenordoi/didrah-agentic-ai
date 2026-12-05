@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.models import ProjectFile
 
-ALLOWED_TYPES = {".xlsx": "xlsx", ".csv": "csv", ".pdf": "pdf", ".txt": "txt", ".md": "md"}
+ALLOWED_TYPES = {".xlsx": "xlsx", ".csv": "csv", ".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "md"}
 CHUNK_SIZE = 64 * 1024
 
 
@@ -51,20 +51,23 @@ def validate_file_content(file_path: Path, extension: str, prefix: bytes, tail: 
             raise HTTPException(status_code=400, detail="Invalid PDF file structure")
         return
 
-    if extension == ".xlsx":
+    if extension in {".xlsx", ".docx"}:
+        document = "xl/workbook.xml" if extension == ".xlsx" else "word/document.xml"
+        error = f"Invalid {extension[1:].upper()} file structure"
         if not prefix.startswith(b"PK"):
-            raise HTTPException(status_code=400, detail="Invalid XLSX file structure")
+            raise HTTPException(status_code=400, detail=error)
         try:
             with zipfile.ZipFile(file_path) as archive:
                 names = set(archive.namelist())
                 if (
                     "[Content_Types].xml" not in names
-                    or "xl/workbook.xml" not in names
+                    or document not in names
+                    or archive.namelist().count(document) != 1
                     or any(name.startswith("/") or ".." in Path(name).parts for name in names)
                 ):
-                    raise HTTPException(status_code=400, detail="Invalid XLSX file structure")
+                    raise HTTPException(status_code=400, detail=error)
         except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, RuntimeError, zlib.error) as exc:
-            raise HTTPException(status_code=400, detail="Invalid XLSX file structure") from exc
+            raise HTTPException(status_code=400, detail=error) from exc
         return
 
     if not prefix and file_path.stat().st_size == 0:

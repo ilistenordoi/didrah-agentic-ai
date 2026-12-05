@@ -1,7 +1,7 @@
 import { createApiRequest, DidrahApiError } from './api-http';
 import { projectApiBaseUrl } from './project-api';
 
-export type ProjectFileType = 'xlsx' | 'csv' | 'pdf' | 'txt' | 'md';
+export type ProjectFileType = 'xlsx' | 'csv' | 'pdf' | 'docx' | 'txt' | 'md';
 export type ProjectFileStatus = 'uploaded' | 'processing' | 'processed' | 'failed';
 
 export interface ProjectFile {
@@ -42,7 +42,7 @@ export interface DocumentExtraction {
   }[];
 }
 
-const supportedTypes: ProjectFileType[] = ['xlsx', 'csv', 'pdf', 'txt', 'md'];
+const supportedTypes: ProjectFileType[] = ['xlsx', 'csv', 'pdf', 'docx', 'txt', 'md'];
 const statuses: ProjectFileStatus[] = ['uploaded', 'processing', 'processed', 'failed'];
 
 function isProjectFile(value: unknown): value is ProjectFile {
@@ -80,9 +80,27 @@ export function createProjectFileApi(baseUrl: string, fetcher: typeof fetch = fe
     async process(projectId: string, fileId: string): Promise<DatasetSummary[]> {
       return request<DatasetSummary[]>(`projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/process`, { method: 'POST' });
     },
+    async prepare(projectId: string, file: ProjectFile): Promise<void> {
+      if (file.projectId !== projectId) {
+        throw new DidrahApiError('فایل به پروژه انتخاب‌شده تعلق ندارد.', 0, 'invalid_response');
+      }
+      if (file.fileType === 'csv' || file.fileType === 'xlsx') {
+        const datasets = await request<DatasetSummary[]>(
+          `projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}/process`, { method: 'POST' });
+        if (!Array.isArray(datasets) || !datasets.length) {
+          throw new DidrahApiError('داده خوانایی در فایل پیدا نشد.', 422, 'empty_dataset');
+        }
+        return;
+      }
+      const result = await request<DocumentExtraction>(
+        `projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}/extract`, { method: 'POST' });
+      if (result?.status !== 'extracted') {
+        throw new DidrahApiError('متن خوانایی در فایل پیدا نشد.', 422, 'empty_extraction');
+      }
+    },
     async list(projectId: string): Promise<ProjectFile[]> {
       const body = await request<unknown>(`projects/${encodeURIComponent(projectId)}/files`);
-      if (!Array.isArray(body) || !body.every(isProjectFile)) {
+      if (!Array.isArray(body) || !body.every(file => isProjectFile(file) && file.projectId === projectId)) {
         throw new DidrahApiError('فهرست فایل‌های دریافتی از backend معتبر نیست.', 502, 'invalid_response');
       }
       return body;

@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 BASE = '0009_readiness_reports'
 HEAD = '0010_strategic_questions'
+CURRENT_HEAD = '0011_project_file_docx'
 BACKEND = Path(__file__).resolve().parents[1]
 
 
@@ -64,7 +65,7 @@ def test_fresh_upgrade_downgrade_and_upgrade(database):
     assert 'strategic_questions' not in sa.inspect(engine).get_table_names()
     command.upgrade(cfg, 'head')
     with engine.connect() as connection:
-        assert connection.scalar(sa.text('SELECT version_num FROM alembic_version')) == HEAD
+        assert connection.scalar(sa.text('SELECT version_num FROM alembic_version')) == CURRENT_HEAD
 
 
 def seed_legacy(connection):
@@ -171,3 +172,29 @@ def test_active_chain_conflict_rolls_back_without_cancelling(database):
         assert connection.scalar(sa.text('SELECT version_num FROM alembic_version')) == BASE
         assert connection.scalar(sa.text('SELECT status FROM analysis_runs WHERE id = :id'), {'id': origin}) == 'awaiting_clarification'
         assert connection.scalar(sa.text('SELECT status FROM analysis_runs WHERE id = :id'), {'id': child}) == 'running'
+
+
+def test_docx_migration_preserves_existing_file_metadata_and_blocks_lossy_downgrade(database):
+    cfg, engine = database
+    command.upgrade(cfg, HEAD)
+    project_id, file_id, docx_id = uuid4(), uuid4(), uuid4()
+    with engine.begin() as connection:
+        connection.execute(sa.text("""
+            INSERT INTO projects (id, title, issue_description, strategy_path, status)
+            VALUES (:id, 'Fixture', 'Synthetic question', 'brand', 'draft')
+        """), {"id": project_id})
+        connection.execute(sa.text("""
+            INSERT INTO project_files (id, project_id, original_filename, file_type, size_bytes, storage_key, status)
+            VALUES (:id, :project, 'fixture.csv', 'csv', 10, 'fixture.csv', 'uploaded')
+        """), {"id": file_id, "project": project_id})
+    command.upgrade(cfg, CURRENT_HEAD)
+    with engine.begin() as connection:
+        assert connection.scalar(sa.text("SELECT file_type FROM project_files WHERE id = :id"), {"id": file_id}) == "csv"
+        connection.execute(sa.text("""
+            INSERT INTO project_files (id, project_id, original_filename, file_type, size_bytes, storage_key, status)
+            VALUES (:id, :project, 'fixture.docx', 'docx', 10, 'fixture.docx', 'uploaded')
+        """), {"id": docx_id, "project": project_id})
+    with pytest.raises(RuntimeError, match="Cannot downgrade while DOCX files are present"):
+        command.downgrade(cfg, HEAD)
+    with engine.connect() as connection:
+        assert connection.scalar(sa.text("SELECT count(*) FROM project_files")) == 2

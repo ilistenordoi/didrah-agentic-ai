@@ -47,7 +47,7 @@ export function createApiRequest(baseUrl: string, fetcher: typeof fetch = fetch)
 
   return async function request<T>(path: string, init?: RequestInit, timeoutMs = 0): Promise<T> {
     if (!normalizedBaseUrl) {
-      throw new DidrahApiError('نشانی API دیدراه تنظیم نشده است.', 0, 'configuration_error');
+      throw new DidrahApiError('سرویس دیدراه تنظیم نشده است.', 0, 'configuration_error');
     }
 
     const headers = new Headers(init?.headers);

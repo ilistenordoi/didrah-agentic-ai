@@ -1,5 +1,5 @@
 import { createApiRequest, DidrahApiError } from "../../../lib/api-http";
-import { projectApiBaseUrl } from "../../../lib/project-api";
+import { createProjectApi, projectApiBaseUrl } from "../../../lib/project-api";
 import { suggestStrategicDomain } from "../../../lib/strategic-domains";
 import { analysisStatusLabel } from "../../../lib/workspace-navigation";
 import { formatDate, formatNumber } from "../../../lib/didrah/format";
@@ -80,10 +80,24 @@ function numberRead(item: RawNumber): NumberValue | null {
 
 export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fetch) {
   const request = createApiRequest(baseUrl, fetcher);
+  const projects = createProjectApi(baseUrl, fetcher);
   const project = (id: string) => `projects/${encodeURIComponent(id)}`;
   const question = (id: string, qid: string) => `${project(id)}/questions/${encodeURIComponent(qid)}`;
   const post = (body: object) => ({ method: "POST", body: JSON.stringify(body) });
-  return {
+  const adapter = {
+    listProjects: projects.list,
+    createProject: projects.create,
+    nameProject: (id: string, title: string) => projects.update(id, { title }),
+    async projectActivity(id: string) {
+      const row = await request<{ id: string; questions: Array<{ status?: string; updatedAt: string }>;
+        activity?: Array<{ at: string }> | null }>(project(id) + "/workspace", undefined, 15_000);
+      scoped(row.id, id);
+      return {
+        openQuestions: row.questions.every(q => q.status)
+          ? row.questions.filter(q => q.status === "draft" || q.status === "active").length : null,
+        timestamps: [...row.questions.map(q => q.updatedAt), ...(row.activity ?? []).map(event => event.at)],
+      };
+    },
     async loadProject(id: string): Promise<ProjectData> {
       const row = await request<RawProject>(project(id) + "/workspace");
       scoped(row.id, id);
@@ -160,7 +174,8 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
       const domainId = suggestStrategicDomain(text);
       return domainId ? { kind: "single" as const, domainId, reason: "پیشنهاد بر اساس واژه‌های پرسش" } : null;
     },
-  } satisfies DidrahAdapter;
+  };
+  return adapter satisfies DidrahAdapter;
 }
 
 export const apiAdapter = createDidrahAdapter(projectApiBaseUrl);

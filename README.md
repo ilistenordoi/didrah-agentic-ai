@@ -29,7 +29,7 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API listens at <http://127.0.0.1:8000>; docs are at `/docs`. Project files are uploaded with `POST /api/v1/projects/{id}/files` and listed with `GET /api/v1/projects/{id}/files`. Accepted types are XLSX, CSV, PDF, TXT, and MD. Metadata is stored in PostgreSQL; bytes use generated names under `FILE_STORAGE_DIR`. Manager decisions use `POST` and `GET /api/v1/projects/{id}/decisions`; additive revision `0006_manager_decisions` must be applied to the confirmed database before those endpoints can persist records. Backend tests run with `pytest` from `backend/`.
+The API listens at <http://127.0.0.1:8000>; docs are at `/docs`. Project files are uploaded with `POST /api/v1/projects/{id}/files` and listed with `GET /api/v1/projects/{id}/files`. Accepted types are XLSX, CSV, PDF, DOCX, TXT, and MD. DOCX requires migration `0011_project_file_docx` on the confirmed PostgreSQL target. Metadata is stored in PostgreSQL; bytes use generated names under `FILE_STORAGE_DIR`. Manager decisions use `POST` and `GET /api/v1/projects/{id}/decisions`; additive revision `0006_manager_decisions` must be applied to the confirmed database before those endpoints can persist records. Backend tests run with `pytest` from `backend/`.
 
 ## Start the frontend
 
@@ -42,7 +42,7 @@ npm install
 npm run dev
 ```
 
-The safe example config sets `NEXT_PUBLIC_DIDRAH_API_URL=http://localhost:8000/api/v1`. This variable contains only the API URL; never put database credentials in a `NEXT_PUBLIC_` variable. If the API URL is unset, the frontend remains in legacy localStorage mode. Existing `didrah.projects.v1` records are preserved and are not imported or modified automatically.
+The safe example config sets `NEXT_PUBLIC_DIDRAH_API_URL=http://localhost:8000/api/v1`. This variable contains only the API URL; never put database credentials in a `NEXT_PUBLIC_` variable. The v2 project index at `/` and `/projects` requires the API URL. Legacy localStorage is accessible via `/legacy/dashboard` and `/legacy/projects`. Existing `didrah.projects.v1` records are preserved and are not imported or modified automatically.
 
 Open <http://localhost:3000>. Run frontend checks from `frontend/`:
 
@@ -55,7 +55,7 @@ npm run build
 
 ## Current limitations
 
-Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. CSV/XLSX structure checks, PDF/TXT/MD standard text extraction, and PDF OCR run only when requested. No spreadsheet row preview, automatic OCR, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. The Brand Strategy workspace supports real LLM consultation and manager decision capture through the backend. Consultation responses remain in memory and are lost on refresh; persisted consultation history, orchestration, monitoring, RAG, human evidence verification, approvals, and reports remain unfinished. Apply revision `0006_manager_decisions` to the confirmed database before using persistent decision capture.
+Live API and file upload verification requires the configured PostgreSQL service to be reachable. Project scoping is not a complete authorization boundary without authentication. The v2 workspace prepares newly uploaded files with CSV/XLSX structure checks or PDF/DOCX/TXT/MD text extraction. PDF OCR remains a separate explicit action. DOCX extracts bounded main-document text without page positions, images, headers, footers, or links. No spreadsheet row preview, automatic OCR, file deletion, or download is implemented. Local disk storage is for the single-machine MVP. Backend queries currently cover only unassigned projects; without authentication this is not a complete authorization boundary. Legacy browser records need a future explicit import process. The Brand Strategy workspace supports real LLM consultation and manager decision capture through the backend. Consultation responses remain in memory and are lost on refresh; persisted consultation history, orchestration, monitoring, RAG, human evidence verification, approvals, and reports remain unfinished. Apply revision `0006_manager_decisions` to the confirmed database before using persistent decision capture.
 
 See [docs/product.md](docs/product.md), [docs/architecture.md](docs/architecture.md), and [docs/roadmap.md](docs/roadmap.md).
 

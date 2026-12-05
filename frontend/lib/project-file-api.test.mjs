@@ -120,3 +120,24 @@ test('readiness inspection accepts only the requested project and file', async (
   report.projectId = 'different-project';
   await assert.rejects(api.readiness(projectId, projectFile.id), { code: 'invalid_response' });
 });
+
+test('v2 preparation selects the scoped endpoint for each supported format', async () => {
+  const paths = [];
+  const api = createProjectFileApi('http://localhost:8000/api/v1', async (url, init) => {
+    assert.equal(init?.method, 'POST');
+    paths.push(url);
+    return jsonResponse(url.endsWith('/process') ? [{}] : { status: 'extracted' });
+  });
+  for (const fileType of ['csv', 'xlsx', 'pdf', 'docx', 'txt', 'md']) {
+    await api.prepare(projectId, { ...projectFile, fileType });
+  }
+  assert.deepEqual(paths.map(url => url.split('/').at(-1)), ['process', 'process', 'extract', 'extract', 'extract', 'extract']);
+  assert.ok(paths.every(url => url.includes(`/projects/${projectId}/files/${projectFile.id}/`)));
+  await assert.rejects(api.prepare('foreign', projectFile), { code: 'invalid_response' });
+  assert.equal(paths.length, 6);
+});
+
+test('unsupported upload types return a Persian error', async () => {
+  const api = createProjectFileApi('http://localhost:8000/api/v1', async () => jsonResponse({}, 415));
+  await assert.rejects(api.upload(projectId, new File(['data'], 'unsupported.bin')), /نوع فایل پشتیبانی نمی‌شود/);
+});

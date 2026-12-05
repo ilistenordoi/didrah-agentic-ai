@@ -25,7 +25,7 @@ test('workspace tabs support RTL arrow keys and Home/End navigation', () => {
 });
 
 test('workspace stages stay mounted while hidden so unsaved form state survives switching', () => {
-  const page = readFileSync(resolve(frontendRoot, 'app/projects/[id]/legacy/page.tsx'), 'utf8');
+  const page = readFileSync(resolve(frontendRoot, 'app/legacy/projects/[id]/page.tsx'), 'utf8');
   const consultation = readFileSync(resolve(frontendRoot, 'components/strategy-consultation.tsx'), 'utf8');
   assert.match(page, /<FileLibrary projectId=\{project\.id\}\/?>/);
   assert.match(page, /<StrategyConsultation[\s\S]*?activeStage=\{activeStage\}/);

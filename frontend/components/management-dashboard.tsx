@@ -122,7 +122,7 @@ export function ManagementDashboard() {
       setError('پرسش برای انتقال موقت در این مرورگر ذخیره نشد. تنظیمات ذخیره‌سازی مرورگر را بررسی کنید.');
       return;
     }
-    router.push(`/projects/${encodeURIComponent(project.id)}/legacy`);
+    router.push(`/legacy/projects/${encodeURIComponent(project.id)}`);
   }
 
   async function createAndContinue() {
@@ -138,7 +138,7 @@ export function ManagementDashboard() {
         setError('پروژه ساخته شد، اما پرسش برای انتقال موقت ذخیره نشد. می‌توانید پروژه را باز و پرسش را در بخش مشاوره وارد کنید.');
         return;
       }
-      router.push(`/projects/${encodeURIComponent(project.id)}/legacy`);
+      router.push(`/legacy/projects/${encodeURIComponent(project.id)}`);
     } catch (reason) {
       setError(apiMessage(reason));
     } finally {
@@ -183,7 +183,7 @@ export function ManagementDashboard() {
           </select>
           {selectedDomain && !domainCanStart && <p className="field-hint" role="status">این مسیر هنوز قابل اجرا نیست. برای ادامه استراتژی برند را انتخاب کنید.</p>}
           {domainCanStart && <>
-          <div className="project-select-label"><label htmlFor="existing-brand-project">پروژه استراتژی برند</label><Link href="/projects">مدیریت پروژه‌ها <span aria-hidden="true">←</span></Link></div>
+          <div className="project-select-label"><label htmlFor="existing-brand-project">پروژه استراتژی برند</label><Link href="/legacy/projects">مدیریت پروژه‌ها <span aria-hidden="true">←</span></Link></div>
           {isBackendModeEnabled && projectsState.status === 'loading'
             ? <p className="data-state" role="status">در حال دریافت پروژه‌ها…</p>
             : projectsState.status === 'error' && isBackendModeEnabled
@@ -198,7 +198,7 @@ export function ManagementDashboard() {
             <button className="primary-button" type="submit" disabled={!domainCanStart || !selectedProjectId || isCreating}>ادامه با پروژه انتخاب‌شده <span aria-hidden="true">←</span></button>
             <button className="secondary-button" type="button" onClick={createAndContinue} disabled={!domainCanStart || isCreating || Boolean(createdProject)} aria-busy={isCreating}>{isCreating ? 'در حال ایجاد پروژه…' : 'ایجاد پروژه و ادامه'}</button>
           </div>
-          {createdProject && <Link className="handoff-link" href={`/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه ایجادشده: {createdProject.title}</Link>}
+          {createdProject && <Link className="handoff-link" href={`/legacy/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه ایجادشده: {createdProject.title}</Link>}
         </form>
       </section>
 
@@ -228,7 +228,7 @@ export function ManagementDashboard() {
 
     <div className="dashboard-lower-grid">
       <section className="dashboard-card dashboard-projects" aria-labelledby="recent-projects-title">
-        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">{hasProjects ? 'ادامه کار' : 'شروع کار'}</span><h2 id="recent-projects-title">پروژه‌های اخیر</h2></div><Link href="/projects" className="dashboard-text-link">{hasProjects ? 'مدیریت پروژه‌ها' : 'همه پروژه‌ها'} <span aria-hidden="true">←</span></Link></div>
+        <div className="dashboard-card-heading"><div><span className="dashboard-kicker">{hasProjects ? 'ادامه کار' : 'شروع کار'}</span><h2 id="recent-projects-title">پروژه‌های اخیر</h2></div><Link href="/legacy/projects" className="dashboard-text-link">{hasProjects ? 'مدیریت پروژه‌ها' : 'همه پروژه‌ها'} <span aria-hidden="true">←</span></Link></div>
         <ProjectList limit={4}/>
       </section>
 
@@ -238,7 +238,7 @@ export function ManagementDashboard() {
         {isBackendModeEnabled && decisionsState.status === 'loading' && <p className="data-state" role="status">در حال دریافت تصمیم‌های ثبت‌شده…</p>}
         {isBackendModeEnabled && decisionsState.status === 'error' && <div className="data-state error-state" role="alert"><p>تاریخچه تصمیم‌ها بارگذاری نشد.</p><button className="secondary-button" type="button" onClick={retryDashboardData}>تلاش دوباره</button></div>}
         {isBackendModeEnabled && decisionsState.status === 'ready' && decisions.length === 0 && <p className="dashboard-empty"><strong>هنوز تصمیمی ثبت نشده است</strong><span>پس از یک مشاوره کامل، مدیر می‌تواند تصمیم خود را در پروژه ثبت کند.</span></p>}
-        {isBackendModeEnabled && decisionsState.status === 'ready' && decisions.length > 0 && <ul className="dashboard-decision-list">{decisions.map(({ project, decision }) => <li key={decision.id}><Link href={`/projects/${encodeURIComponent(project.id)}`}><span className="decision-list-icon" aria-hidden="true"><MetricIcon kind="decisions"/></span><span className="decision-list-copy"><strong>{decision.selectedAlternative ?? decision.managerDecision ?? 'تصمیم مدیر'}</strong><small>{project.title}{decision.consultationQuestion ? ` · ${decision.consultationQuestion}` : ''}</small></span><time dateTime={decision.createdAt}>{formatDate(decision.createdAt)}</time></Link></li>)}</ul>}
+        {isBackendModeEnabled && decisionsState.status === 'ready' && decisions.length > 0 && <ul className="dashboard-decision-list">{decisions.map(({ project, decision }) => <li key={decision.id}><Link href={`/legacy/projects/${encodeURIComponent(project.id)}`}><span className="decision-list-icon" aria-hidden="true"><MetricIcon kind="decisions"/></span><span className="decision-list-copy"><strong>{decision.selectedAlternative ?? decision.managerDecision ?? 'تصمیم مدیر'}</strong><small>{project.title}{decision.consultationQuestion ? ` · ${decision.consultationQuestion}` : ''}</small></span><time dateTime={decision.createdAt}>{formatDate(decision.createdAt)}</time></Link></li>)}</ul>}
       </section>
     </div>
 

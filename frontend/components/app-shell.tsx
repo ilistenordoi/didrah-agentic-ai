@@ -56,7 +56,7 @@ export function AccessTokenField() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const projectPath = pathname.startsWith('/projects/') ? pathname.split('/').slice(0, 3).join('/') : null;
+  const projectPath = pathname.startsWith('/legacy/projects/') ? pathname.split('/').slice(0, 4).join('/') : null;
   const dark = useSyncExternalStore(subscribeTheme, isDark, lightServerTheme);
   function toggleTheme() {
     const next = dark ? 'light' : 'dark';
@@ -65,23 +65,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     window.dispatchEvent(new Event(themeEvent));
   }
 
-  const portRoute = /^\/projects\/[^/]+\/(desk|ledger|map|sources|questions)(?:\/|$)/.test(pathname)
-    || pathname.startsWith('/didrah-preview');
-  if (portRoute) return <div className="didrah-port">{children}</div>;
+  if (!pathname.startsWith("/legacy/")) return <div className="didrah-port">{children}</div>;
 
   return <div className="handoff-shell">
     <a href="#main-content" className="skip-link">رفتن به محتوای اصلی</a>
     <header className="handoff-header">
       <div className="handoff-header-inner">
-        <Link className="handoff-brand" href="/" aria-label="دیدراه، میز کار">
+        <Link className="handoff-brand" href="/legacy/dashboard" aria-label="دیدراه، میز کار">
           <Image src={dark ? '/brand/mark-dark.svg' : '/brand/mark-light.svg'} width={32} height={32} alt=""/>
           <span>دیدراه</span>
         </Link>
         <nav className="handoff-main-nav" aria-label="ناوبری اصلی">
-          <Link href="/" aria-current={pathname === '/' ? 'page' : undefined}>میز کار</Link>
-          <Link href="/projects" aria-current={pathname.startsWith('/projects') ? 'page' : undefined}>پروژه‌ها</Link>
-          <Link href={projectPath ? projectPath + '?stage=evidence' : '/projects'}>منابع داده</Link>
-          <Link href={projectPath ? projectPath + '?stage=history' : '/#recent-decisions'}>دفتر تصمیم‌ها</Link>
+          <Link href="/legacy/dashboard" aria-current={pathname === '/legacy/dashboard' ? 'page' : undefined}>میز کار</Link>
+          <Link href="/legacy/projects" aria-current={pathname.startsWith('/legacy/projects') ? 'page' : undefined}>پروژه‌ها</Link>
+          <Link href={projectPath ? projectPath + '?stage=evidence' : '/legacy/projects'}>منابع داده</Link>
+          <Link href={projectPath ? projectPath + '?stage=history' : '/legacy/dashboard#recent-decisions'}>دفتر تصمیم‌ها</Link>
         </nav>
         <div className="handoff-header-actions">
           <AccessTokenField/>

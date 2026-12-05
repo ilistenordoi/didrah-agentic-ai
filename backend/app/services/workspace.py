@@ -97,7 +97,7 @@ def question_state(session, question, settings):
     summary = {
         'id': question.id, 'title': question.title, 'domainId': question.domain_id,
         'stateLabel': status_label(question, ready, latest, needs, current, review),
-        'needsYou': len(needs), 'updatedAt': question.updated_at,
+        'needsYou': len(needs), 'updatedAt': question.updated_at, 'status': question.status,
     }
     return summary, ready, latest, artifacts, ledger, current, review, needs
 

@@ -152,8 +152,8 @@ export function FileLibrary({ projectId }: { projectId: string }) {
     <EvidenceSearch projectId={projectId} />
     <form className="file-upload-form" onSubmit={submitUpload}>
       <label htmlFor="project-files">انتخاب فایل برای این پروژه</label>
-      <p className="field-hint" id="file-upload-hint">فرمت‌های مجاز: XLSX، CSV، PDF، TXT و MD. سقف پیش‌فرض هر فایل ۱۰ مگابایت است.</p>
-      <input ref={fileInput} id="project-files" type="file" accept=".xlsx,.csv,.pdf,.txt,.md" multiple disabled={isUploading} aria-describedby="file-upload-hint" onChange={event => { setSelectedFiles(Array.from(event.target.files ?? [])); setUploadError(''); }}/>
+      <p className="field-hint" id="file-upload-hint">فرمت‌های مجاز: XLSX، CSV، PDF، DOCX، TXT و MD. سقف پیش‌فرض هر فایل ۱۰ مگابایت است.</p>
+      <input ref={fileInput} id="project-files" type="file" accept=".xlsx,.csv,.pdf,.docx,.txt,.md" multiple disabled={isUploading} aria-describedby="file-upload-hint" onChange={event => { setSelectedFiles(Array.from(event.target.files ?? [])); setUploadError(''); }}/>
       <div className="file-upload-actions"><button className="primary-button" type="submit" disabled={isUploading} aria-busy={isUploading}>{isUploading ? 'در حال بارگذاری…' : 'بارگذاری فایل'}</button>{uploadProgress && <span className="upload-progress" role="status">{uploadProgress}</span>}</div>
       {uploadError && <p className="form-error" role="alert">{uploadError}</p>}
     </form>
@@ -189,7 +189,7 @@ export function FileLibrary({ projectId }: { projectId: string }) {
               onClick={() => inspectReadiness(file.id)}>{readiness[file.id]?.status === 'error' ? 'تلاش دوباره برای بررسی آمادگی' : 'بررسی آمادگی برای تحلیل'}</button>
             {readiness[file.id] && <p className="field-hint" role={readiness[file.id].status === 'error' ? 'alert' : 'status'}>{readiness[file.id].text}</p>}
           </div>}
-          {['pdf', 'txt', 'md'].includes(file.fileType) && <DocumentExtractionPanel projectId={projectId} fileId={file.id} fileType={file.fileType} />}
+          {['pdf', 'docx', 'txt', 'md'].includes(file.fileType) && <DocumentExtractionPanel projectId={projectId} fileId={file.id} fileType={file.fileType} />}
           {summaries[file.id] && <div className="dataset-summaries">{summaries[file.id].map(dataset => <details key={dataset.id}>
             <summary>{dataset.sheetName ?? 'داده CSV'} · {dataset.rowCount} ردیف · {dataset.columnCount} ستون</summary>
             <p>{dataset.nullCount} مقدار خالی · {dataset.duplicateRowCount} ردیف تکراری</p>

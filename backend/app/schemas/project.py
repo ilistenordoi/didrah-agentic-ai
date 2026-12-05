@@ -86,6 +86,7 @@ class ProjectFileType(StrEnum):
     XLSX = "xlsx"
     CSV = "csv"
     PDF = "pdf"
+    DOCX = "docx"
     TXT = "txt"
     MD = "md"
 

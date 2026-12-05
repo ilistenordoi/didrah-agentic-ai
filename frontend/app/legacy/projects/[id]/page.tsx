@@ -72,7 +72,7 @@ export default function ProjectDetailPage() {
   const project = isBackendModeEnabled
     ? currentRemoteState.status === 'ready' ? currentRemoteState.project : null
     : localProject;
-  if (!project) return <section className="panel not-found"><span className="not-found-code">۴۰۴</span><h1>پروژه پیدا نشد</h1><p>ممکن است شناسه نامعتبر باشد یا پروژه در این مرورگر ذخیره نشده باشد.</p><Link className="primary-button inline-button" href="/projects">بازگشت به پروژه‌ها</Link></section>;
+  if (!project) return <section className="panel not-found"><span className="not-found-code">۴۰۴</span><h1>پروژه پیدا نشد</h1><p>ممکن است شناسه نامعتبر باشد یا پروژه در این مرورگر ذخیره نشده باشد.</p><Link className="primary-button inline-button" href="/legacy/projects">بازگشت به پروژه‌ها</Link></section>;
   return <>
     <Suspense fallback={<p role="status">در حال آماده‌سازی فضای پروژه…</p>}>
     <ProjectWorkspace key={project.id} project={project} onProjectUpdated={updated => {
@@ -125,7 +125,7 @@ function ProjectWorkspace({ project, onProjectUpdated }: { project: Project; onP
   return <article className="project-workspace">
     <header className="project-workspace-header">
       <nav className="project-workspace-breadcrumb" aria-label="مسیر پروژه">
-        <Link href="/projects">پروژه‌ها</Link><span aria-hidden="true">/</span><span>فضای پروژه</span>
+        <Link href="/legacy/projects">پروژه‌ها</Link><span aria-hidden="true">/</span><span>فضای پروژه</span>
       </nav>
       <div className="project-workspace-title-row">
         <div className="project-workspace-title">

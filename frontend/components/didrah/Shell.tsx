@@ -7,7 +7,7 @@ import { useEffect, type ReactNode } from "react";
 import { BrandLockup } from "./Brand";
 import { Icon, type IconName } from "./Icon";
 import { SampleBadge } from "./ui";
-import { useDidrahContext, type Route } from "./data/context";
+import { useDidrahContext, useOptionalDidrahContext, type Route } from "./data/context";
 import { useTheme } from "@/lib/didrah/theme";
 
 const primaryNav: Array<{ route: Route; label: string; icon: IconName; match: (path: string) => boolean }> = [
@@ -23,14 +23,16 @@ const primaryNav: Array<{ route: Route; label: string; icon: IconName; match: (p
  */
 export function DidrahShell({ children, banner }: { children: ReactNode; banner?: ReactNode }) {
   const pathname = usePathname();
-  const { project, state, dispatch, hrefFor } = useDidrahContext();
+  const context = useOptionalDidrahContext();
+  const { project, state, dispatch, hrefFor } = context ?? {};
+  const toast = state?.toast;
   const chromeless = pathname.endsWith("/brief");
 
   useEffect(() => {
-    if (!state.toast) return;
+    if (!toast || !dispatch) return;
     const t = window.setTimeout(() => dispatch({ type: "toast", text: null }), 3800);
     return () => window.clearTimeout(t);
-  }, [state.toast, dispatch]);
+  }, [toast, dispatch]);
 
   return (
     <div className="min-h-dvh">
@@ -40,7 +42,7 @@ export function DidrahShell({ children, banner }: { children: ReactNode; banner?
       {!chromeless && (
         <header className="no-print border-b border-line bg-card">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 lg:px-6">
-            <Link href={hrefFor("desk")} aria-label="دیدراه، میز کار" className="flex items-center"><BrandLockup size={30} /></Link>
+            <Link href={hrefFor?.("desk") ?? "/projects"} aria-label="دیدراه، میز کار" className="flex items-center"><BrandLockup size={30} /></Link>
             {project && (
               <div className="flex items-center gap-2 text-label text-muted">
                 پروژه <b className="font-semibold text-ink">{project.name}</b>{project.isSample && <SampleBadge />}
@@ -48,7 +50,7 @@ export function DidrahShell({ children, banner }: { children: ReactNode; banner?
             )}
             <nav aria-label="بخش‌های پروژه" className="order-last -mx-1 flex w-full gap-1 overflow-x-auto md:order-none md:w-auto">
               {!project?.isSample && <Link href="/projects" className="px-3 py-2 text-label">پروژه‌ها</Link>}
-              {primaryNav.map((n) => {
+              {hrefFor && primaryNav.map((n) => {
                 const on = n.match(pathname);
                 return (
                   <Link key={n.route} href={hrefFor(n.route)} aria-current={on ? "page" : undefined}
@@ -71,9 +73,9 @@ export function DidrahShell({ children, banner }: { children: ReactNode; banner?
         </header>
       )}
       <main id="main">{children}</main>
-      {state.toast && (
+      {toast && (
         <div role="status" className="no-print fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(92vw,440px)] rounded-card bg-ink px-4 py-3 text-label text-canvas">
-          {state.toast}
+          {toast}
         </div>
       )}
     </div>

@@ -122,3 +122,26 @@ test("an unscripted question without a domain suggestion still exposes all domai
   assert.match(screen, /حوزه‌ای پیشنهاد نشد؛ خودتان انتخاب کنید/);
   assert.match(screen, /role="radiogroup"[\s\S]*choices\.map[\s\S]*setPicked\(domain\.id\)/);
 });
+
+test("home project activity counts open questions using authoritative statuses", async () => {
+  const { adapter, calls } = adapterFor({ id: "p", questions: [
+    { status: "draft", updatedAt: "2026-12-01" }, { status: "active", updatedAt: "2026-12-02" },
+    { status: "decided", updatedAt: "2026-12-03" }, { status: "archived", updatedAt: "2026-12-04" },
+  ], activity: [{ at: "2026-12-05" }] });
+  const result = await adapter.projectActivity("p");
+  assert.equal(calls[0].path, "projects/p/workspace");
+  assert.equal(result.openQuestions, 2);
+  assert.equal(result.timestamps.at(-1), "2026-12-05");
+  const incomplete = adapterFor({ id: "p", questions: [{ updatedAt: "2026-12-01" }] });
+  assert.equal((await incomplete.adapter.projectActivity("p")).openQuestions, null);
+});
+
+test("v2 landing routes share the project index and project entry goes to the desk", () => {
+  const file = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.match(file("../app/page.tsx"), /<DidrahShell><ProjectsScreen/);
+  assert.match(file("../app/projects/page.tsx"), /from "\.\.\/page"/);
+  const entry = file("../app/projects/[id]/page.tsx");
+  assert.match(entry, /redirect\([^\n]*\/desk/);
+  assert.doesNotMatch(entry, /legacy|searchParams/);
+  assert.match(file("../components/didrah/Shell.tsx"), /hrefFor && primaryNav\.map/);
+});

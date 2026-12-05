@@ -87,8 +87,8 @@ def get_document_extraction(project_id: UUID, file_id: UUID,
     record = get_project_file(session, project_id, file_id)
     if record is None:
         raise HTTPException(status_code=404, detail="File not found")
-    if record.file_type not in {"pdf", "txt", "md"}:
-        raise HTTPException(status_code=415, detail="Only PDF, TXT, and MD files are supported")
+    if record.file_type not in {"pdf", "docx", "txt", "md"}:
+        raise HTTPException(status_code=415, detail="Only PDF, DOCX, TXT, and MD files are supported")
     if method == "ocr" and record.file_type != "pdf":
         raise HTTPException(status_code=415, detail="OCR is available only for PDF files")
     return extraction_result(session, project_id, file_id, method)
@@ -102,8 +102,8 @@ def extract_project_document(project_id: UUID, file_id: UUID,
     record = get_project_file(session, project_id, file_id)
     if record is None:
         raise HTTPException(status_code=404, detail="File not found")
-    if record.file_type not in {"pdf", "txt", "md"}:
-        raise HTTPException(status_code=415, detail="Only PDF, TXT, and MD files are supported")
+    if record.file_type not in {"pdf", "docx", "txt", "md"}:
+        raise HTTPException(status_code=415, detail="Only PDF, DOCX, TXT, and MD files are supported")
     if method == "ocr" and record.file_type != "pdf":
         raise HTTPException(status_code=415, detail="OCR is available only for PDF files")
     settings = get_settings()

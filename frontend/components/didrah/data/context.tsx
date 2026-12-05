@@ -277,8 +277,12 @@ export function DidrahProvider({ adapter, projectId, base, questionId, children 
   return <DidrahCtx value={value}>{children}</DidrahCtx>;
 }
 
+export function useOptionalDidrahContext() {
+  return use(DidrahCtx);
+}
+
 export function useDidrahContext(): Ctx {
-  const v = use(DidrahCtx);
+  const v = useOptionalDidrahContext();
   if (!v) throw new Error("useDidrah must be used inside <DidrahProvider>");
   return v;
 }

@@ -13,7 +13,7 @@ class ProjectFile(Base):
     __table_args__ = (
         UniqueConstraint("id", "project_id", name="uq_project_files_id_project"),
         CheckConstraint(
-            "file_type IN ('xlsx', 'csv', 'pdf', 'txt', 'md')", name="ck_project_files_type"
+            "file_type IN ('xlsx', 'csv', 'pdf', 'docx', 'txt', 'md')", name="ck_project_files_type"
         ),
         CheckConstraint(
             "status IN ('uploaded', 'processing', 'processed', 'failed')",

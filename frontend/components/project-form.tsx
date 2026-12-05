@@ -30,18 +30,18 @@ export function ProjectForm() {
     try {
       if (createdProject && isBackendModeEnabled) {
         const renamed = await projectApi.update(createdProject.id, { title: cleanTitle });
-        router.push(`/projects/${encodeURIComponent(renamed.id)}`);
+        router.push(`/legacy/projects/${encodeURIComponent(renamed.id)}`);
         return;
       }
       if (!isBackendModeEnabled) {
         const project = projectRepository.create(cleanDescription, cleanTitle);
-        router.push(`/projects/${encodeURIComponent(project.id)}`);
+        router.push(`/legacy/projects/${encodeURIComponent(project.id)}`);
         return;
       }
       const created = await projectApi.create(cleanDescription);
       try {
         const project = created.title === cleanTitle ? created : await projectApi.update(created.id, { title: cleanTitle });
-        router.push(`/projects/${encodeURIComponent(project.id)}`);
+        router.push(`/legacy/projects/${encodeURIComponent(project.id)}`);
       } catch (reason) {
         setCreatedProject(created);
         setError(`پروژه ایجاد شد، اما نام آن به‌روزرسانی نشد. نام خودکار ثبت‌شده: «${created.title}». ${reason instanceof DidrahApiError ? reason.message : 'دوباره تلاش کنید.'}`);
@@ -69,7 +69,7 @@ export function ProjectForm() {
       <p className="field-hint">نام پروژه برای شناسایی است؛ شرح زیر مسئله‌ای است که در پرونده پروژه نگهداری می‌شود.</p>
       <textarea id="project-description" value={description} onChange={event => { setDescription(event.target.value); setError(''); }} maxLength={20000} rows={4} placeholder="زمینه، چالش یا تصمیمی را که نیاز به بررسی دارد توضیح دهید…" disabled={isSubmitting}/>
       {error && <p role="alert" className="form-error">{error}</p>}
-      {createdProject && <Link className="handoff-link" href={`/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه با نام ثبت‌شده: {createdProject.title}</Link>}
+      {createdProject && <Link className="handoff-link" href={`/legacy/projects/${encodeURIComponent(createdProject.id)}`}>بازکردن پروژه با نام ثبت‌شده: {createdProject.title}</Link>}
       <div className="project-create-actions"><span className="path-hint">مسیر پیش‌فرض: استراتژی برند</span><button className="primary-button" type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? 'در حال ایجاد…' : 'ایجاد پروژه'}</button></div>
     </form>}
     </div>
