@@ -59,7 +59,7 @@ export function BriefDocument(p: BriefDocumentProps) {
             <>
               <div className="font-bold text-human">✓ تصمیم: {p.decision.choice.label}</div>
               <div className="mt-1">{p.decision.rationale}</div>
-              <div className="mt-1 text-[11px] text-muted">{p.decision.decidedBy} · {p.decision.decidedAt} · {p.decision.approval === "approved" ? `تأییدشده ${p.decision.approvedAt ?? ""}` : "در انتظار تأیید"}</div>
+              <div className="mt-1 text-[11px] text-muted">{p.decision.decidedBy && <>{p.decision.decidedBy} · </>}{p.decision.decidedAt} · {p.decision.approval === "approved" ? `تأییدشده ${p.decision.approvedAt ?? ""}` : "در انتظار تأیید"}</div>
             </>
           ) : (
             <div className="font-bold text-human">در انتظار تصمیم</div>

@@ -103,6 +103,13 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
   const openQuestion = useCallback((id: string) => router.push(`${base}/questions/${id}?section=overview`), [router, base]);
 
   const w = ws?.status === "ready" ? ws.data : null;
+  const serverRunning = w?.run?.state === "running";
+  useEffect(() => {
+    if (!serverRunning || runningRequest || project.status !== "ready" || project.data.isSample) return;
+    const timer = window.setTimeout(reload, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [project, reload, runningRequest, serverRunning, w]);
+
   const run = useCallback(async (call: () => Promise<unknown>, ok?: string, startsRun = false) => {
     if (lock.current) return;
     lock.current = true;

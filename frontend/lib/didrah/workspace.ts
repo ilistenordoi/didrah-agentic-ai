@@ -123,13 +123,16 @@ export function eligibilityFor(run: Run | null): Eligibility {
 }
 
 export function deriveSpine(w: QuestionWorkspace, sourceCount: number, chosenOptionId?: string): SpineItem[] {
-  const open = openNeeds(w.needs).length;
+  const open = w.needs.filter(item => !item.answer && (item.browserSupported || item.responseType === "manager_context")).length;
+  const attachedCount = w.readiness?.files.length ?? sourceCount;
+  const ready = w.readiness ? w.readiness.files.some(file => file.readable) : attachedCount > 0;
+  const findingsReady = w.findings.length > 0 && (w.run?.state === "complete" || w.run?.state === "complete_limited");
   const d = w.decision;
   return [
     { id: "overview", label: "نمای کلی", status: "open" },
     { id: "context", label: "پرسش و زمینه", status: "done", stage: "frame" },
-    { id: "evidence", label: "منابع و پرسش‌ها", status: open ? "attention" : "done", meta: open ? `${fa(open)} مورد باز` : `${fa(sourceCount)} منبع`, stage: "ground" },
-    { id: "findings", label: "یافته‌ها", status: open ? "open" : "done", meta: fa(w.findings.length), stage: "ground" },
+    { id: "evidence", label: "منابع و پرسش‌ها", status: open ? "attention" : ready ? "done" : "open", meta: open ? `${fa(open)} مورد باز` : `${fa(attachedCount)} منبع`, stage: "ground" },
+    { id: "findings", label: "یافته‌ها", status: !open && findingsReady ? "done" : "open", meta: fa(w.findings.length), stage: "ground" },
     { id: "options", label: "گزینه‌ها", status: chosenOptionId || d ? "done" : "open", meta: fa(w.options.length), stage: "weigh" },
     { id: "decision", label: "ثبت تصمیم", status: d ? "done" : "yours", meta: d ? "ثبت شد" : "با شما", stage: "commit" },
     { id: "outputs", label: "خروجی‌ها", status: !d ? "locked" : d.approval === "approved" ? "done" : "yours", meta: !d ? "پس از تصمیم" : d.approval === "approved" ? "تأییدشده" : "منتظر تأیید شما", stage: "commit" },

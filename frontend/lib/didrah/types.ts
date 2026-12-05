@@ -146,10 +146,10 @@ export interface DecisionRecord {
   domainId: DomainId;
   choice: { kind: "option"; optionId: string; label: string } | { kind: "authored"; label: string };
   rationale: string | null;
-  decidedBy: string;
+  decidedBy: string | null;
   decidedAt: string;
   runNumber: number;
-  evidenceCount: number;
+  evidenceCount: number | null;
   approval: "pending" | "approved";
   approvedAt?: string | null;
   version: number | null;

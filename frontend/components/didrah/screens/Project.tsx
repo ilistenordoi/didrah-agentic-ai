@@ -43,7 +43,7 @@ export function LedgerScreen() {
               <div className="mt-2 text-label text-muted">{d.questionTitle}</div>
               <div className="mt-1 flex flex-wrap items-center gap-2"><TrustTag kind="confirmation" /><b className="text-sub">{d.choice.label}</b></div>
               <p className="mt-2 text-ink-2">{d.rationale}</p>
-              <div className="mt-2 text-label text-muted">{d.decidedBy} · اجرای {fa(d.runNumber)} · {fa(d.evidenceCount)} یافته پیوست</div>
+              <div className="mt-2 text-label text-muted">{d.decidedBy && <>{d.decidedBy} · </>}اجرای {fa(d.runNumber)}{d.evidenceCount !== null && <> · {fa(d.evidenceCount)} یافته</>}</div>
               {derived && d.id === state.decision?.id && <Button size="sm" className="mt-3" onClick={() => openQuestion(derived.question.id)}>باز کردن پرسش</Button>}
             </Card>
           </li>

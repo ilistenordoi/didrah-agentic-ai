@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDidrahAdapter } from "../.api-test-build/port/components/didrah/data/api-adapter.js";
@@ -67,4 +68,57 @@ for (const [label, invoke, path, method, body] of mutations) {
 test("production adapter propagates API failure instead of returning demo data", async () => {
   const { adapter } = adapterFor({ code: "active_run_exists" }, 409);
   await assert.rejects(adapter.startAnalysis("p", "q"), { code: "active_run_exists" });
+});
+
+test("readiness localizes known reasons and never displays unknown server text", async () => {
+  for (const [serverReason, blockedCode, expected] of [
+    ["Attach at least one readable source before starting.", undefined, /منبع خوانا/],
+    ["Archived questions cannot start an analysis.", undefined, /بایگانی/],
+    ["This strategic domain is not executable.", undefined, /حوزه هنوز/],
+    ["opaque reason", "no_readable_source", /منبع خوانا/],
+    ["unknown English reason", "future_code", /وضعیت پرسش و منابع پیوست/],
+  ]) {
+    const { adapter } = adapterFor({ canStart: false, blockedReason: serverReason, blockedCode });
+    assert.match((await adapter.loadReadiness("p", "q")).blockedReason, expected);
+  }
+  const { adapter } = adapterFor({ question: { id: "q", context: [] }, numbers: {}, runHistory: [],
+    artifacts: [], options: [], readiness: { canStart: false, blockedReason: "Attach at least one readable source before starting." } });
+  assert.match((await adapter.loadQuestion("p", "q")).readiness.blockedReason, /منبع خوانا/);
+});
+
+test("decision card counts the same findings as its run and localizes the actor", async () => {
+  const payload = { question: { id: "q", context: [] }, numbers: {}, runHistory: [],
+    artifacts: [], options: [], findings: Array.from({ length: 8 }, (_, id) => ({ id })),
+    run: { id: "r", startedAt: "2026-12-01" }, decision: { runId: "r", decidedBy: "local-development",
+      evidenceCount: 0, decidedAt: "2026-12-01" } };
+  const result = await adapterFor(payload).adapter.loadQuestion("p", "q");
+  assert.equal(result.decision.evidenceCount, result.findings.length);
+  assert.equal(result.decision.decidedBy, "مدیر");
+
+  const earlier = await adapterFor({ ...payload, decision: { ...payload.decision, runId: "older",
+    decidedBy: "opaque-actor-id", actorDisplayName: "مریم رضایی" } }).adapter.loadQuestion("p", "q");
+  assert.equal(earlier.decision.evidenceCount, null);
+  assert.equal(earlier.decision.decidedBy, "مریم رضایی");
+});
+
+test("workspace spine uses attached files and completed findings", async () => {
+  const { deriveSpine } = await import("../.api-test-build/port/lib/didrah/workspace.js");
+  const item = (workspace, id) => deriveSpine(workspace, 2).find(section => section.id === id);
+  const draft = { needs: [], findings: [], options: [], readiness: { files: [] } };
+  assert.equal(item(draft, "evidence").meta, "۰ منبع");
+  assert.equal(item(draft, "evidence").status, "open");
+  assert.equal(item(draft, "findings").status, "open");
+  const running = { ...draft, readiness: { files: [{ readable: true }] }, findings: [{}], run: { state: "running" } };
+  assert.equal(item(running, "evidence").meta, "۱ منبع");
+  assert.equal(item(running, "findings").status, "open");
+  assert.equal(item({ ...running, run: { state: "complete" } }, "findings").status, "done");
+});
+
+test("an unscripted question without a domain suggestion still exposes all domain choices", () => {
+  const { adapter } = adapterFor({});
+  assert.equal(adapter.suggestDomain("آیا قیمت را نسبت به رقیب ارزان‌تر کاهش دهیم؟"), null);
+  const screen = readFileSync(new URL("../components/didrah/screens/NewQuestion.tsx", import.meta.url), "utf8");
+  assert.match(screen, /\{text\.trim\(\) && \(\s*<Card/);
+  assert.match(screen, /حوزه‌ای پیشنهاد نشد؛ خودتان انتخاب کنید/);
+  assert.match(screen, /role="radiogroup"[\s\S]*choices\.map[\s\S]*setPicked\(domain\.id\)/);
 });

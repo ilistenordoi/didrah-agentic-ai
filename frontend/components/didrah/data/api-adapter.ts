@@ -3,7 +3,7 @@ import { projectApiBaseUrl } from "../../../lib/project-api";
 import { suggestStrategicDomain } from "../../../lib/strategic-domains";
 import { analysisStatusLabel } from "../../../lib/workspace-navigation";
 import { formatDate, formatNumber } from "../../../lib/didrah/format";
-import type { Domain, EvidenceFile, NumberValue, QuestionSummary } from "../../../lib/didrah/types";
+import type { DecisionRecord, Domain, EvidenceFile, NumberValue, QuestionSummary } from "../../../lib/didrah/types";
 import type { ProjectData, QuestionReadiness, QuestionWorkspace } from "../../../lib/didrah/workspace";
 import type { DidrahAdapter } from "./adapter";
 
@@ -15,15 +15,46 @@ export interface ContinueInput {
 
 type RawNumber = { id: string; value: number; unit: string | null; metric: string;
   provenance: Record<string, unknown> };
-type RawQuestion = Omit<QuestionWorkspace, "numbers"> & { numbers: Record<string, RawNumber> };
+type RawDecision = Omit<DecisionRecord, "decidedBy" | "evidenceCount"> & {
+  decidedBy: string; actorDisplayName?: string | null; runId?: string;
+};
+type RawReadiness = QuestionReadiness & { blockedCode?: string | null };
+type RawQuestion = Omit<QuestionWorkspace, "numbers" | "decision" | "readiness"> & { numbers: Record<string, RawNumber>; decision: RawDecision | null; readiness?: RawReadiness };
 type RawSource = Omit<EvidenceFile, "readiness"> & { readiness: EvidenceFile["readiness"] | null };
-type RawProject = Omit<ProjectData, "sources"> & { sources: RawSource[] };
+type RawProject = Omit<ProjectData, "sources" | "decisions"> & { sources: RawSource[]; decisions: RawDecision[] };
 
 const framingLabels: Record<string, string> = {
   original: "متن اصلی", originalWording: "متن اصلی", context: "زمینه", timeFrame: "بازه زمانی",
   time_frame: "بازه زمانی", constraints: "محدودیت‌ها", successCriteria: "معیارهای موفقیت",
   success_criteria: "معیارهای موفقیت", source: "منشأ ثبت",
 };
+
+const readinessMessages = new Map([
+  ["archived", "پرسش بایگانی شده است و بررسی آن امکان‌پذیر نیست."],
+  ["domain_not_executable", "بررسی در این حوزه هنوز در دسترس نیست."],
+  ["no_readable_source", "برای شروع بررسی، دست‌کم یک منبع خوانا به پرسش پیوست کنید."],
+]);
+
+// The current API sends these reasons as text; use stable codes when supplied.
+const legacyReadinessCodes = new Map([
+  ["Archived questions cannot start an analysis.", "archived"],
+  ["This strategic domain is not executable.", "domain_not_executable"],
+  ["Attach at least one readable source before starting.", "no_readable_source"],
+]);
+
+function localizeReadiness(readiness: RawReadiness): QuestionReadiness {
+  const code = readiness.blockedCode ?? legacyReadinessCodes.get(readiness.blockedReason ?? "");
+  return { ...readiness, blockedReason: readiness.canStart ? null : readinessMessages.get(code ?? "")
+    ?? "امکان شروع بررسی وجود ندارد. وضعیت پرسش و منابع پیوست را بررسی کنید." };
+}
+
+function decisionRead(decision: RawDecision, evidenceCount: number | null = null): DecisionRecord {
+  return { ...decision, evidenceCount,
+    decidedBy: decision.actorDisplayName?.trim() || (decision.decidedBy === "local-development" ? "مدیر" : null),
+    decidedAt: formatDate(decision.decidedAt),
+    approvedAt: decision.approvedAt ? formatDate(decision.approvedAt) : null,
+  };
+}
 
 function scoped(actual: string, expected: string) {
   if (actual !== expected) throw new DidrahApiError("پاسخ سرویس با شناسه درخواست سازگار نیست.", 0, "invalid_response");
@@ -59,8 +90,7 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
       return {
         ...row,
         questions: row.questions.map(q => ({ ...q, updatedAt: formatDate(q.updatedAt) })),
-        decisions: row.decisions.map(d => ({ ...d, decidedAt: formatDate(d.decidedAt),
-          approvedAt: d.approvedAt ? formatDate(d.approvedAt) : null })),
+        decisions: row.decisions.map(d => decisionRead(d)),
         artifacts: row.artifacts.map(a => ({ ...a, updatedAt: formatDate(a.updatedAt) })),
         activity: row.activity?.map(a => ({ ...a, at: formatDate(a.at) })) ?? null,
         history: row.history.map(h => ({ ...h, date: formatDate(h.date) })),
@@ -83,8 +113,8 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
           summary: analysisStatusLabel(run.summary) })),
         options: row.options.map((option, index) => ({ ...option, letter: option.letter ?? String.fromCharCode(65 + index) })),
         artifacts: row.artifacts.map(a => ({ ...a, updatedAt: formatDate(a.updatedAt) })),
-        decision: row.decision ? { ...row.decision, decidedAt: formatDate(row.decision.decidedAt),
-          approvedAt: row.decision.approvedAt ? formatDate(row.decision.approvedAt) : null } : null,
+        readiness: row.readiness && localizeReadiness(row.readiness),
+        decision: row.decision ? decisionRead(row.decision, row.run && row.decision.runId === row.run.id ? row.findings.length : null) : null,
       };
     },
     async createQuestion(id: string, input: { title: string; domainId: Domain["id"]; context?: string }): Promise<QuestionSummary> {
@@ -101,8 +131,8 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
     async detachSource(id: string, qid: string, fileId: string) {
       await request(question(id, qid) + "/sources/" + encodeURIComponent(fileId), { method: "DELETE" });
     },
-    loadReadiness(id: string, qid: string) {
-      return request<QuestionReadiness>(question(id, qid) + "/readiness");
+    async loadReadiness(id: string, qid: string) {
+      return localizeReadiness(await request<RawReadiness>(question(id, qid) + "/readiness"));
     },
     async startAnalysis(id: string, qid: string, input: { adaptive?: boolean; reason?: "initial" | "new_data" | "retry" | "manual_review"; calculationRequest?: object } = {}) {
       await request(question(id, qid) + "/analysis-runs", post(input));

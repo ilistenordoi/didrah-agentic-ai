@@ -37,7 +37,7 @@ export function QuestionScreen({ route, go }: { route: Route; go: (r: Route) => 
         <div className="grid min-w-0 content-start gap-5 px-4 py-5 lg:px-7 [&>*]:min-w-0">
           <header>
             <div className="flex flex-wrap items-center gap-2">
-              <Chip icon="conf" tone="human">{domainName} · تأییدشده توسط شما</Chip>
+              <Chip icon="conf" tone="human">حوزه: {domainName}</Chip>
               {question.upstream && <Chip>وابسته به: {question.upstream}</Chip>}
             </div>
             <h1 className="mt-2 font-display text-question font-bold">{question.title}</h1>
@@ -46,6 +46,7 @@ export function QuestionScreen({ route, go }: { route: Route; go: (r: Route) => 
             </div>
           </header>
           {run && !st.readiness && <RunNotice run={run} onRetry={() => dispatch({ type: "retry" })} onGoToNeeds={() => go("q-evidence")} />}
+          {section !== "overview" && st.next.kind === "running" && <div role="status"><NextStepView go={go} /></div>}
           {showBar && <NextStepView variant="bar" go={go} />}
           {section === "overview" && <OverviewSection go={go} />}
           {section === "context" && <ContextSection go={go} />}
@@ -278,12 +279,12 @@ function DecisionSection({ go }: { go: (r: Route) => void }) {
           <div className="mt-2 text-sub font-bold">{d.choice.label}</div>
           <p className="mt-2 text-ink-2">{d.rationale}</p>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-label text-muted">
-            <span>{d.decidedBy} · {d.decidedAt}</span><span>بر پایه اجرای {fa(d.runNumber)} و {fa(d.evidenceCount)} یافته</span>
+            <span>{d.decidedBy && <>{d.decidedBy} · </>}{d.decidedAt}</span><span>بر پایه اجرای {fa(d.runNumber)} {d.evidenceCount !== null && <> و {fa(d.evidenceCount)} یافته</>}</span>
             <span className={d.approval === "approved" ? "font-semibold text-verified" : "font-semibold text-human"}>{d.approval === "approved" ? `تأییدشده · ${d.approvedAt}` : "منتظر تأیید خروجی"}</span>
           </div>
         </Card>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant={d.approval === "approved" ? "secondary" : "decide"} onClick={() => go("q-outputs")}>{d.approval === "approved" ? "دیدن خروجی‌ها" : "بررسی و تأیید خروجی"}</Button>
+          <Button variant={d.approval === "approved" ? "secondary" : "decide"} onClick={() => go("q-outputs")}>خروجی‌ها</Button>
           <Button onClick={() => go("ledger")}>دفتر تصمیم‌ها</Button>
         </div>
       </section>
@@ -403,7 +404,7 @@ export function NextStepView({ variant = "focus", go }: { variant?: "focus" | "b
       if (bar) return <NextStepCard variant="bar" tone="attention" eyebrow="" title={`${it.prompt} (${fa(next.remaining)} پرسش منتظر شما)`} onOpen={() => go("q-evidence")} />;
       return (
         <NextStepCard tone="attention" eyebrow={`پیش از سنجش گزینه‌ها · پرسش ${fa(1)} از ${fa(next.remaining)}`} title={it.prompt}
-          why={<>چرا می‌پرسیم: {it.impact} منبع: <Ident>{it.context}</Ident></>}
+          why={it.impact || it.context ? <>{it.impact && <>چرا می‌پرسیم: {it.impact}</>}{it.context && <> منبع: <Ident>{it.context}</Ident></>}</> : undefined}
           after={next.remaining === 1 ? "با این پاسخ، همه گزینه‌ها آماده سنجش می‌شوند." : `پس از این، ${fa(next.remaining - 1)} پرسش دیگر باقی می‌ماند.`}>
           {it.responseType === "manager_context" && it.id && <ClarificationAnswer id={it.id}/>}
           {it.choices.map((c) => <Button key={c.id} variant={c.primary ? "primary" : c.id === "defer" ? "ghost" : "secondary"} onClick={() => dispatch({ type: "answer", id: it.id, choiceId: c.id })}>{c.label}</Button>)}

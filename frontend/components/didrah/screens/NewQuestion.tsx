@@ -21,6 +21,7 @@ export function NewQuestionScreen({ go }: { go: (r: Route) => void }) {
   const s = useMemo(() => suggestDomain(text), [text, suggestDomain]);
   const name = (id: DomainId) => domains.find((d) => d.id === id)?.name ?? id;
   const live = (id: DomainId) => domains.find((d) => d.id === id)?.availability === "live";
+  const choices = [...domains].sort((a, b) => Number(b.availability === "live") - Number(a.availability === "live"));
   const chosen = picked ?? (s?.kind === "single" ? s.domainId : null);
 
   async function create() {
@@ -50,28 +51,29 @@ export function NewQuestionScreen({ go }: { go: (r: Route) => void }) {
           </div>
         </div>
 
-        {s && (
+        {text.trim() && (
           <Card className="p-4" >
             <div aria-live="polite">
-              {s.kind === "single" ? (
+              {s?.kind === "single" ? (
                 <>
                   <Label>پیشنهاد حوزه (قاعده‌محور، نه طبقه‌بندی هوش مصنوعی)</Label>
                   <p className="mt-1">این پرسش در حوزه <b className="text-ai">{name(s.domainId)}</b> دیده می‌شود، چون {s.reason}.</p>
                 </>
-              ) : (
+              ) : s?.kind === "ambiguous" ? (
                 <>
                   <div className="flex items-center gap-2 font-semibold text-attention"><Icon name="warn" />این پرسش به چند حوزه مربوط است. کدام را دنبال کنیم؟</div>
                 </>
-              )}
+              ) : <p>حوزه‌ای پیشنهاد نشد؛ خودتان انتخاب کنید</p>}
               <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="حوزه">
-                {(s.kind === "single" ? [{ domainId: s.domainId, reason: s.reason }] : s.options).concat(
-                  domains.filter((d) => !(s.kind === "single" ? [s.domainId] : s.options.map((o) => o.domainId)).includes(d.id)).map((d) => ({ domainId: d.id, reason: "" })),
-                ).map((o) => (
-                  <button key={o.domainId} type="button" role="radio" aria-checked={chosen === o.domainId} onClick={() => setPicked(o.domainId)} className={`press rounded-control border px-3 py-2 text-label ${chosen === o.domainId ? "border-human bg-human-soft font-semibold text-human" : o.reason ? "border-line-2 bg-card" : "border-dashed border-line-2 bg-card text-muted"}`}>
-                    {name(o.domainId)}{!live(o.domainId) && " · پیش‌نمایش"}
-                    {o.reason && s.kind === "ambiguous" && <span className="block text-[12px] font-normal text-muted">{o.reason}</span>}
-                  </button>
-                ))}
+                {choices.map((domain) => {
+                  const reason = s?.kind === "ambiguous" ? s.options.find(option => option.domainId === domain.id)?.reason : undefined;
+                  return (
+                    <button key={domain.id} type="button" role="radio" aria-checked={chosen === domain.id} onClick={() => setPicked(domain.id)} className={`press rounded-control border px-3 py-2 text-label ${chosen === domain.id ? "border-human bg-human-soft font-semibold text-human" : "border-line-2 bg-card"}`}>
+                      {domain.name}{domain.availability !== "live" && " · پیش‌نمایش"}
+                      {reason && <span className="block text-[12px] font-normal text-muted">{reason}</span>}
+                    </button>
+                  );
+                })}
               </div>
               {chosen && !live(chosen) && <p className="mt-3 text-label text-attention">«{name(chosen)}» هنوز اجرا نمی‌شود. می‌توانید پرسش را ذخیره کنید تا وقتی فعال شد ادامه دهید.</p>}
             </div>
