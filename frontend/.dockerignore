@@ -1,0 +1,6 @@
+node_modules
+.next
+.api-test-build
+.env
+.env.*
+!.env.example

@@ -1,0 +1,46 @@
+# Didrah local stack: PostgreSQL + FastAPI + Next.js.
+# Usage: cp .env.docker.example .env.docker, fill it in, then see docs/docker.md.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: didrah
+      POSTGRES_USER: didrah
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U didrah -d didrah"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file: .env.docker
+    environment:
+      DATABASE_URL: postgresql+psycopg://didrah:${POSTGRES_PASSWORD}@db:5432/didrah
+      APP_ENVIRONMENT: development
+      ACCESS_MODE: token
+      CORS_ORIGINS: http://localhost:3000
+      FILE_STORAGE_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_DIDRAH_API_URL: http://localhost:8000/api/v1
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  db-data:
+  uploads:

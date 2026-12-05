@@ -11,6 +11,7 @@ frontend/coverage/
 .env
 .env.*
 !.env.example
+!/.env.docker.example
 
 # Local and editor files
 .DS_Store

@@ -2,6 +2,14 @@
 
 Didrah is a strategic decision-support workspace with a Persian RTL Brand Strategy project flow. The frontend can use either the FastAPI backend or the original browser-local repository. PostgreSQL is the source of truth when API mode is configured; API failures are shown to the user and never trigger a localStorage fallback.
 
+## اجرا با Docker / Run with Docker
+
+1. Copy the template with `cp .env.docker.example .env.docker`.
+2. Run `python3 scripts/make_token.py`, set the token hashes and a local PostgreSQL password in `.env.docker`, and get the APInex key privately from EDU.
+3. Run `docker compose --env-file .env.docker up -d --build`, then `docker compose --env-file .env.docker run --rm backend alembic upgrade head`.
+
+See the [Docker setup guide](docs/docker.md) for token sign-in and verification.
+
 ## Requirements
 
 - Node.js 20.9 or newer and npm
