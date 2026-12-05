@@ -1,4 +1,9 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import { fa } from "../.api-test-build/port/lib/didrah/format.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDidrahAdapter } from "../.api-test-build/port/components/didrah/data/api-adapter.js";
@@ -226,8 +231,30 @@ test("partial options expose a retry and keep decision actions unavailable", asy
   assert.deepEqual(calls[0].body, { reason: "retry" });
 });
 
-test("findings render missing information separately and keep limitations collapsed", () => {
+test("Findings renders collapsed run limitations even when no numbers were calculated", async () => {
   const view = readFileSync(new URL("../components/didrah/screens/Question.tsx", import.meta.url), "utf8");
-  assert.match(view, /داده‌هایی که کم است[\s\S]*missingInformation\.map/);
-  assert.match(view, /<details className="[^"]+">\s*<summary[^>]*>محدودیت‌های این اجرا/);
+  const source = ts.createSourceFile("Question.tsx", view, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "FindingsSection");
+  assert.ok(component);
+  const { outputText } = ts.transpileModule(component.getText(source), {
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
+  });
+  const limitation = "بخشی از متن مدل نویسه‌های نامعتبر داشت";
+  const { adapter } = adapterFor({
+    question: { id: "q", context: [] }, needs: [], findings: [], numbers: {}, options: [], artifacts: [],
+    evidenceLinks: null, runHistory: [], run: { id: "r", startedAt: "2026-12-01", limitations: [limitation] },
+    assumptions: ["فرض نمونه"], missingInformation: ["داده نمونه"],
+  });
+  const workspace = await adapter.loadQuestion("p", "q");
+  assert.deepEqual(workspace.numbers, {});
+  const FindingsSection = runInNewContext(outputText + "\nFindingsSection", {
+    React, fa, useStore: () => ({ ...workspace, state: {}, hasEvidenceLinks: false }),
+    SectionTitle: ({ children }) => children, TrustLegend: () => null, Button: ({ children }) => children,
+  });
+  const html = renderToStaticMarkup(React.createElement(FindingsSection, { go: () => {} }));
+  assert.doesNotMatch(html, /محاسبات ثبت‌شده/);
+  assert.match(html, /فرض‌ها/);
+  assert.match(html, /داده‌هایی که کم است/);
+  assert.match(html, /<details class="[^"]+"><summary[^>]*>محدودیت‌های این اجرا \(۱\)<\/summary>/);
+  assert.match(html, new RegExp(limitation));
 });

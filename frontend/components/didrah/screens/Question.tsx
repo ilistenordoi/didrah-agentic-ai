@@ -191,19 +191,7 @@ function FindingsSection({ go }: { go: (r: Route) => void }) {
                 <li key={number.id}><bdi>{number.provenance.metric}</bdi>{" "}<NumberChip value={number}
                   selected={number.id === state.selectedNumberId} onOpen={id => dispatch({ type: "selectNumber", id })} /></li>
               ))}</ul>
-              {assumptions.length > 0 && <div className="mt-4">
-          <h3 className="font-semibold">فرض‌ها</h3>
-          <ul className="list-disc ps-6">{assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
-        </div>}
-        {missingInformation.length > 0 && <div className="mt-4">
-          <h3 className="font-semibold">داده‌هایی که کم است</h3>
-          <ul className="list-disc ps-6">{missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul>
-        </div>}
-        {!!run?.limitations.length && <details className="mt-4 rounded-control border border-line p-3">
-          <summary className="cursor-pointer font-semibold">محدودیت‌های این اجرا ({fa(run.limitations.length)})</summary>
-          <ul className="mt-2 list-disc ps-6 text-label">{run.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul>
-        </details>}
-      </section>}
+            </section>}
             <div className="mt-3 grid gap-3">
               {findings.map((f) => (
                 <FindingCard key={f.id} finding={f} numbers={numbers} selectedNumberId={state.selectedNumberId} onOpenNumber={(id) => dispatch({ type: "selectNumber", id })} onAsk={(id) => dispatch({ type: "ask", findingId: id })} />
@@ -228,6 +216,18 @@ function FindingsSection({ go }: { go: (r: Route) => void }) {
             )}
           </div>
         )}
+        {assumptions.length > 0 && <div className="mt-4">
+          <h3 className="font-semibold">فرض‌ها</h3>
+          <ul className="list-disc ps-6">{assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </div>}
+        {missingInformation.length > 0 && <div className="mt-4">
+          <h3 className="font-semibold">داده‌هایی که کم است</h3>
+          <ul className="list-disc ps-6">{missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </div>}
+        {!!run?.limitations.length && <details className="mt-4 rounded-control border border-line p-3">
+          <summary className="cursor-pointer font-semibold">محدودیت‌های این اجرا ({fa(run.limitations.length)})</summary>
+          <ul className="mt-2 list-disc ps-6 text-label">{run.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </details>}
       </section>
       <div><Button variant="primary" onClick={() => go("q-options")}>مقایسه گزینه‌ها</Button></div>
     </>
