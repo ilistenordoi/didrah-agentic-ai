@@ -10,7 +10,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ArtifactVersion, DomainId, QuestionSummary, SpineSection, StrategicReport } from "@/lib/didrah/types";
 import {
   applyRatings, deriveNext, deriveSpine, deriveStages, eligibilityFor, openNeeds,
-  type ProjectData, type QuestionWorkspace,
+  type ProjectData, type QuestionWorkspace, type SourceAttachmentChoice,
 } from "@/lib/didrah/workspace";
 import { DidrahApiError } from "@/lib/api-http";
 import type { DidrahAdapter } from "./adapter";
@@ -144,6 +144,17 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
     const attach = adapter.attachSource;
     if (!questionId || !attach) return false;
     return run(() => attach(projectId, questionId, fileId, category));
+  }, [adapter, projectId, questionId, run]);
+
+  const loadSourceSuggestions = useCallback(() => {
+    if (!questionId || !adapter.loadSourceSuggestions) return Promise.resolve([]);
+    return adapter.loadSourceSuggestions(projectId, questionId);
+  }, [adapter, projectId, questionId]);
+
+  const attachSources = useCallback((sources: SourceAttachmentChoice[]) => {
+    const attach = adapter.attachSources;
+    if (!questionId || !attach) return Promise.resolve(false);
+    return run(() => attach(projectId, questionId, sources), "منابع انتخاب‌شده پیوست شدند.");
   }, [adapter, projectId, questionId, run]);
 
   const loadArtifactDetail = useCallback((versionId: string) => {
@@ -303,7 +314,7 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
         : project.status === "loading" || (questionId && (!ws || ws.status === "loading")) ? { status: "loading" }
           : { status: "ready", data: null };
 
-  return { status, derived, state, dispatch, go, hrefFor, openQuestion, createQuestion, attachSource, loadArtifactDetail, reviseReport, reload, project: project.status === "ready" ? project.data : null, suggestDomain: adapter.suggestDomain };
+  return { status, derived, state, dispatch, go, hrefFor, openQuestion, createQuestion, attachSource, attachSources, loadSourceSuggestions, sourceRefresh: tick, loadArtifactDetail, reviseReport, reload, project: project.status === "ready" ? project.data : null, suggestDomain: adapter.suggestDomain };
 }
 
 type Ctx = ReturnType<typeof useDidrahValue>;

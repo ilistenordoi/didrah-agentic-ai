@@ -19,16 +19,22 @@ def tokens(value: str) -> list[str]:
     return list(dict.fromkeys(re.findall(r"[\w\u0600-\u06ff]+", value)))
 
 
+def source_tokens(value: str) -> list[str]:
+    """Split punctuation and column identifiers for question-source suggestions."""
+    return tokens(re.sub(r"[\W_]+", " ", value))
+
+
 def match_score(query: list[str], text: str) -> int:
     candidate = set(tokens(text))
     return sum(term in candidate for term in query)
 
 
-def search_project(session: Session, project_id: UUID, query: str, limit: int = 10, *, allowed_file_ids: set[UUID] | None = None) -> dict:
-    terms = tokens(query)
+def search_project(session: Session, project_id: UUID, query: str, limit: int | None = 10, *, allowed_file_ids: set[UUID] | None = None, lexical_only: bool = False) -> dict:
+    tokenize = source_tokens if lexical_only else tokens
+    terms = tokenize(query)
     documents = []
     semantic_candidates = []
-    model_dir = get_settings().local_embedding_model_dir
+    model_dir = None if lexical_only else get_settings().local_embedding_model_dir
     retrieval_mode = 'lexical'
     notes = ["Keyword matching does not understand intent or synonyms.",
              "Results are candidates only; no strategic conclusion or evidence verification is performed."]
@@ -41,16 +47,17 @@ def search_project(session: Session, project_id: UUID, query: str, limit: int = 
     if allowed_file_ids is not None:
         stmt = stmt.where(ProjectFile.id.in_(allowed_file_ids))
     for segment, extraction, file in session.execute(stmt):
-        score = match_score(terms, f"{file.original_filename} {segment.text}")
+        words = set(tokenize(f"{file.original_filename} {segment.text}"))
+        matched = [term for term in terms if term in words]
         semantic_candidate = model_dir and extraction.method != 'ocr' and len(semantic_candidates) < 64
-        if score or semantic_candidate:
+        if matched or semantic_candidate:
             document = dict(kind="document", file_id=file.id, file_name=file.original_filename,
                 method=extraction.method, quality_status=extraction.quality_status,
                 quality_warnings=extraction.quality_warnings, page_number=segment.page_number,
                 start_line=segment.start_line, end_line=segment.end_line, segment_id=segment.id,
-                text=segment.text, matched_terms=[t for t in terms if t in set(tokens(f"{file.original_filename} {segment.text}"))],
+                text=segment.text, matched_terms=matched,
                 retrieval_eligible=False, eligibility_reason="Source text is unverified; human review is required")
-            if score:
+            if matched:
                 documents.append(document)
             if semantic_candidate:
                 semantic_candidates.append(document)

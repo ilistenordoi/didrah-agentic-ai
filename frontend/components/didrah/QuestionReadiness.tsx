@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useDidrah, useDidrahContext } from "./data/context";
+import { SourceSuggestions } from "./SourceSuggestions";
 import { Button, Card } from "./ui";
 
 const labels: Record<string, string> = {
@@ -21,7 +22,7 @@ export function StartAnalysisControl() {
 }
 
 export function ReadinessChecklist({ fileId, setFileId }: { fileId: string; setFileId: (id: string) => void }) {
-  const { readiness, sources, dispatch, state, canStart, question } = useDidrah();
+  const { readiness, sources, dispatch, state, canStart, question, project } = useDidrah();
   const { attachSource } = useDidrahContext();
   const attachHintId = useId();
   const [category, setCategory] = useState("");
@@ -48,11 +49,14 @@ export function ReadinessChecklist({ fileId, setFileId }: { fileId: string; setF
       <span>{file.readable ? "خواندنی" : "نیازمند پردازش"}</span>
       <Button size="sm" disabled={state.busy || archived} onClick={() => dispatch({ type: "detach", fileId: file.fileId })}>جدا کردن منبع</Button>
     </div>)}
+    {!project.isSample && !archived && <SourceSuggestions busy={state.busy}
+      categories={needs.map(item => ({ value: item.category, label: labels[item.category] ?? item.category }))} />}
     {!archived && <form className="grid gap-2" onSubmit={async event => {
       event.preventDefault();
       if (attachReason || state.busy) return;
       if (await attachSource(fileId, category || undefined)) setFileId("");
     }}>
+      <h3 className="font-semibold">افزودن دستی</h3>
       <label>منبع پروژه <select className="border border-line rounded-control p-2" value={fileId} disabled={state.busy}
         onChange={event => setFileId(event.currentTarget.value)}>
         <option value="">انتخاب فایل</option>

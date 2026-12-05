@@ -306,3 +306,22 @@ test("strategic report print document escapes model text and uses Latin numeric 
   assert.match(html, /تهیه‌شده با دیدراه · نیازمند قضاوت مدیر/);
   assert.doesNotMatch(html, /<script>/);
 });
+
+test("suggestions pre-check missing categories and strong matches without attaching files", async () => {
+  const { defaultSourceSelection } = await import("../.api-test-build/port/lib/didrah/workspace.js");
+  const suggestion = { fileId: "f", fileName: "audience.csv", score: 0.3,
+    suggestedCategory: "audience", reasonFa: "منبع مخاطبان", fillsMissing: true };
+  assert.deepEqual(defaultSourceSelection(suggestion), { selected: true, category: "audience" });
+  assert.equal(defaultSourceSelection({ ...suggestion, fillsMissing: false, score: 0.5 }).selected, true);
+  assert.equal(defaultSourceSelection({ ...suggestion, fillsMissing: false, score: 0.49 }).selected, false);
+
+  const { adapter, calls } = adapterFor([suggestion]);
+  assert.deepEqual(await adapter.loadSourceSuggestions("p", "q"), [suggestion]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { path: "projects/p/questions/q/source-suggestions", method: "GET",
+    body: undefined, signal: calls[0].signal });
+  assert.ok(calls[0].signal instanceof AbortSignal);
+  await adapter.attachSources("p", "q", [{ fileId: "f", category: "audience" }]);
+  assert.deepEqual(calls[1], { path: "projects/p/questions/q/sources/bulk", method: "POST",
+    body: [{ fileId: "f", category: "audience" }], signal: undefined });
+});

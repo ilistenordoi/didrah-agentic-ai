@@ -4,7 +4,7 @@ import { listStrategicDomains, suggestStrategicDomain } from "../../../lib/strat
 import { analysisStatusLabel } from "../../../lib/workspace-navigation";
 import { formatDate, formatNumber } from "../../../lib/didrah/format";
 import type { ArtifactVersion, ArtifactVersionDetail, DecisionRecord, Domain, EvidenceFile, NumberValue, QuestionSummary, StrategicReport } from "../../../lib/didrah/types";
-import type { ProjectData, QuestionReadiness, QuestionWorkspace } from "../../../lib/didrah/workspace";
+import type { ProjectData, QuestionReadiness, QuestionWorkspace, SourceAttachmentChoice, SourceSuggestion } from "../../../lib/didrah/workspace";
 import type { DidrahAdapter } from "./adapter";
 
 export interface FirstQuestionProgress {
@@ -174,6 +174,12 @@ export function createDidrahAdapter(baseUrl: string, fetcher: typeof fetch = fet
     },
     async attachSource(id: string, qid: string, fileId: string, evidenceCategory?: string) {
       await request(question(id, qid) + "/sources", post({ fileId, evidenceCategory }));
+    },
+    loadSourceSuggestions(id: string, qid: string) {
+      return request<SourceSuggestion[]>(question(id, qid) + "/source-suggestions", undefined, 15_000);
+    },
+    async attachSources(id: string, qid: string, sources: SourceAttachmentChoice[]) {
+      await request(question(id, qid) + "/sources/bulk", post(sources));
     },
     async detachSource(id: string, qid: string, fileId: string) {
       await request(question(id, qid) + "/sources/" + encodeURIComponent(fileId), { method: "DELETE" });

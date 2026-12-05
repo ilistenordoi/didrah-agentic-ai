@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Body, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.core.access import local_access, require_scoped_project
@@ -12,9 +13,9 @@ from app.schemas.analysis_run import ContinueAnalysis, QuestionRunRead, Question
 from app.schemas.question import (
     QuestionArtifactRead, QuestionClarificationRead, QuestionCreate, QuestionDecisionCreate, QuestionDecisionRead,
     QuestionEventRead, QuestionRead, QuestionReadiness, QuestionReview, QuestionRunHistory,
-    QuestionSourceCreate, QuestionSourceRead, QuestionStatus, QuestionUpdate,
+    QuestionBulkSource, QuestionSourceCreate, QuestionSourceRead, QuestionSourceSuggestion, QuestionStatus, QuestionUpdate,
 )
-from app.services import question_decisions, question_runs, strategic_reports
+from app.services import question_decisions, question_runs, source_suggestions, strategic_reports
 from app.api.routes.intelligence import encode
 from app.services import questions as service
 
@@ -61,6 +62,23 @@ def attach(project_id: UUID, question_id: UUID, data: QuestionSourceCreate,
     require_scoped_project(session, project_id, access)
     question = service.require_question(session, project_id, question_id, lock=True)
     return service.attach_source(session, question, access.actor_id, data)
+
+
+@router.post('/{question_id}/sources/bulk', response_model=list[QuestionSourceRead], status_code=201)
+def attach_bulk(project_id: UUID, question_id: UUID,
+                data: Annotated[list[QuestionBulkSource], Body(min_length=1, max_length=100)],
+                session: Session = Depends(get_db), access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id, lock=True)
+    return service.attach_sources(session, question, access.actor_id, data)
+
+
+@router.get('/{question_id}/source-suggestions', response_model=list[QuestionSourceSuggestion])
+def suggestions(project_id: UUID, question_id: UUID, session: Session = Depends(get_db),
+                access: AccessContext = Depends(local_access)):
+    require_scoped_project(session, project_id, access)
+    question = service.require_question(session, project_id, question_id)
+    return source_suggestions.suggest_sources(session, question)
 
 
 @router.delete('/{question_id}/sources/{file_id}', status_code=204)

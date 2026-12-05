@@ -20,12 +20,13 @@ def require_question(session: Session, project_id: UUID, question_id: UUID, *, l
     return question
 
 
-def record_event(session: Session, question: StrategicQuestion, actor_id: str, action: str, detail: dict):
+def record_event(session: Session, question: StrategicQuestion, actor_id: str, action: str, detail: dict, *, commit: bool = True):
     question.updated_at = datetime.now(timezone.utc)
     session.add(QuestionEvent(
         project_id=question.project_id, question_id=question.id, actor_id=actor_id, action=action, detail=detail,
     ))
-    session.commit()
+    if commit:
+        session.commit()
 
 
 def create_question(session: Session, project_id: UUID, actor_id: str, data: QuestionCreate):
@@ -85,7 +86,7 @@ def source_read(row):
     )
 
 
-def attach_source(session: Session, question: StrategicQuestion, actor_id: str, data: QuestionSourceCreate):
+def attach_source(session: Session, question: StrategicQuestion, actor_id: str, data: QuestionSourceCreate, *, commit: bool = True):
     if get_project_file(session, question.project_id, data.file_id) is None:
         raise HTTPException(404, 'Project file not found')
     if question.status == 'archived':
@@ -105,8 +106,23 @@ def attach_source(session: Session, question: StrategicQuestion, actor_id: str, 
             raise HTTPException(409, 'File is already attached') from None
         raise
     response = source_read(questions.list_sources(session, question.project_id, question.id, data.file_id)[0])
-    record_event(session, question, actor_id, 'source_attached', data.model_dump(mode='json', by_alias=True))
+    record_event(session, question, actor_id, 'source_attached', data.model_dump(mode='json', by_alias=True), commit=commit)
     return response
+
+
+def attach_sources(session, question, actor_id, sources):
+    try:
+        attached = [
+            attach_source(session, question, actor_id, QuestionSourceCreate(
+                file_id=item.file_id, evidence_category=item.category,
+            ), commit=False)
+            for item in sources
+        ]
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return attached
 
 
 def detach_source(session: Session, question: StrategicQuestion, actor_id: str, file_id: UUID):

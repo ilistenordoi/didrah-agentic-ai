@@ -62,6 +62,24 @@ export interface QuestionWorkspace {
   briefSources: SourceRef[];
 }
 
+export interface SourceSuggestion {
+  fileId: string;
+  fileName: string;
+  score: number;
+  suggestedCategory: string | null;
+  reasonFa: string;
+  fillsMissing: boolean;
+}
+
+export interface SourceAttachmentChoice {
+  fileId: string;
+  category: string | null;
+}
+
+export function defaultSourceSelection(suggestion: SourceSuggestion) {
+  return { selected: suggestion.fillsMissing || suggestion.score >= 0.5, category: suggestion.suggestedCategory };
+}
+
 export interface QuestionReadiness {
   needed: Record<"required" | "optional", Array<{ category: string; attached: boolean; fileIds: string[] }>>;
   missing: Array<{ code: string; category: string; impact: string }>;

@@ -71,6 +71,21 @@ class QuestionSourceCreate(ProjectSchema):
     evidence_category: str | None = None
 
 
+class QuestionBulkSource(ProjectSchema):
+    model_config = ConfigDict(extra='forbid')
+    file_id: UUID
+    category: str | None = None
+
+
+class QuestionSourceSuggestion(ProjectSchema):
+    file_id: UUID
+    file_name: str
+    score: float = Field(ge=0, le=1)
+    suggested_category: str | None
+    reason_fa: str
+    fills_missing: bool
+
+
 class SourceVersionRead(ProjectSchema):
     id: UUID
     sha256: str

@@ -1,5 +1,5 @@
 import type { ArtifactVersion, ArtifactVersionDetail, Domain, QuestionSummary, StrategicReport } from "../../../lib/didrah/types";
-import type { ProjectData, QuestionReadiness, QuestionWorkspace } from "../../../lib/didrah/workspace";
+import type { ProjectData, QuestionReadiness, QuestionWorkspace, SourceAttachmentChoice, SourceSuggestion } from "../../../lib/didrah/workspace";
 
 /**
  * The only seam between the Didrah UI and the backend.
@@ -27,6 +27,8 @@ export interface DidrahAdapter {
   createQuestion(projectId: string, input: { title: string; domainId: Domain["id"]; context?: string }): Promise<QuestionSummary>;
 
   attachSource?(projectId: string, questionId: string, fileId: string, category?: string): Promise<void>;
+  loadSourceSuggestions?(projectId: string, questionId: string): Promise<SourceSuggestion[]>;
+  attachSources?(projectId: string, questionId: string, sources: SourceAttachmentChoice[]): Promise<void>;
   detachSource?(projectId: string, questionId: string, fileId: string): Promise<void>;
   loadReadiness?(projectId: string, questionId: string): Promise<QuestionReadiness>;
   startAnalysis?(projectId: string, questionId: string, input?: { adaptive?: boolean; reason?: "retry" }): Promise<void>;

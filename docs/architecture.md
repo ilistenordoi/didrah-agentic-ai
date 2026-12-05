@@ -104,3 +104,7 @@ Phase 3E separates row counts from confirmed additive metrics, adds bounded reco
 The current Brand Strategy decision provides the report’s diagnosis, positioning, assumptions, gaps, caveats, evidence and calculation provenance. The report endpoint requests six proposed sections through the existing provider budget and validates their citations and numeric claims against the decision. Persian prose gets one budgeted retry for invalid script. Further invalid characters are removed and logged as a limitation. Drafts require manager approval. Reviewer notes are recorded with the approval event.
 
 An approved current brand report can produce draft communications and design briefs. These reuse approved sections and reference the exact upstream version. A newer brand version flags both briefs for review. The question’s report view supports manager edits as new versions and browser printing to A4 PDF.
+
+### Question source suggestions
+
+The question workspace ranks unattached project files with processed datasets or extracted text. It uses lexical passage matches, sheet and column names, and a filename bonus. Bilingual category keywords can suggest a readiness category. Weak fallback matches are explicitly labeled. The manager reviews the selection and confirms an atomic bulk attachment. The resulting attachments follow the existing readiness and run snapshot flow.

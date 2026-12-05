@@ -14,6 +14,26 @@ _LABELS_FA = {
     'personality': 'شخصیت برند', 'visual_assets': 'دارایی‌های بصری', 'usage_contexts': 'زمینه‌های کاربرد',
 }
 
+CATEGORY_KEYWORDS = MappingProxyType({
+    'organizational_brief': ('سازمان', 'شرح سازمان', 'ساختار سازمانی', 'معرفی شرکت', 'organization', 'organisation', 'company profile', 'organizational brief'),
+    'organizational_context': ('سازمان', 'زمینه سازمانی', 'organization', 'organisation', 'company profile'),
+    'audience': ('مخاطب', 'مخاطبان', 'پرسونا', 'بخش مشتریان', 'audience', 'persona', 'customer segment', 'demographics'),
+    'brand_context': ('جایگاه برند', 'هویت برند', 'معماری برند', 'positioning', 'brand identity', 'brand architecture', 'brand strategy'),
+    'competitors': ('رقبا', 'رقیب', 'رقابت', 'competitor', 'competitors', 'competition', 'competitive landscape'),
+    'pricing': ('قیمت', 'قیمت گذاری', 'تعرفه', 'price', 'pricing', 'discount'),
+    'performance': ('فروش', 'درآمد', 'عملکرد', 'نرخ تبدیل', 'sales', 'revenue', 'performance', 'conversion'),
+    'brand_health': ('سلامت برند', 'آگاهی از برند', 'وفاداری', 'اعتماد به برند', 'brand health', 'awareness', 'loyalty', 'retention', 'nps'),
+    'budget': ('بودجه', 'هزینه', 'budget', 'cost', 'spending', 'expenditure'),
+})
+
+# Equivalents expand a lexical query within the same concept in either language.
+SOURCE_QUERY_EQUIVALENTS = (
+    ('فروش', 'sales'), ('درآمد', 'revenue'), ('عملکرد', 'performance'),
+    ('رقبا', 'رقیب', 'رقابت', 'competitor', 'competitors', 'competition'),
+    ('مخاطب', 'مخاطبان', 'audience'), ('قیمت', 'price', 'pricing'),
+    ('وفاداری', 'loyalty'), ('بودجه', 'budget'),
+)
+
 DOMAINS = MappingProxyType({item.id: item.model_copy(update={'category_labels_fa': {
     category: _LABELS_FA[category] for category in (*item.required_evidence, *item.optional_evidence)
 }}) for item in (
