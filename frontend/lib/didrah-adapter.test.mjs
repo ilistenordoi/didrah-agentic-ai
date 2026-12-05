@@ -213,3 +213,21 @@ test("new upload selects the file for attachment and only successful attachment 
   assert.match(readiness, /unavailableReason=\{attachReason\}/);
   assert.match(readiness, /if \(await attachSource\(fileId, category \|\| undefined\)\) setFileId\(""\)/);
 });
+
+test("partial options expose a retry and keep decision actions unavailable", async () => {
+  const view = readFileSync(new URL("../components/didrah/screens/Question.tsx", import.meta.url), "utf8");
+  const context = readFileSync(new URL("../components/didrah/data/context.tsx", import.meta.url), "utf8");
+  assert.match(view, /این اجرا کامل نشد؛ گزینه‌ها فقط برای مطالعه‌اند\. برای ثبت تصمیم، بررسی را دوباره اجرا کنید\./);
+  assert.match(view, /dispatch\(\{ type: "retry" \}\)\}>اجرای دوباره/);
+  assert.match(view, /\{!partial && <OptionBoard.Actions/);
+  assert.match(context, /adapter\.startAnalysis\(projectId, qid, \{ reason: "retry" \}\)/);
+  const { adapter, calls } = adapterFor({});
+  await adapter.startAnalysis("p", "q", { reason: "retry" });
+  assert.deepEqual(calls[0].body, { reason: "retry" });
+});
+
+test("findings render missing information separately and keep limitations collapsed", () => {
+  const view = readFileSync(new URL("../components/didrah/screens/Question.tsx", import.meta.url), "utf8");
+  assert.match(view, /داده‌هایی که کم است[\s\S]*missingInformation\.map/);
+  assert.match(view, /<details className="[^"]+">\s*<summary[^>]*>محدودیت‌های این اجرا/);
+});

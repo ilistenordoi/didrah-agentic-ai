@@ -167,16 +167,22 @@ def stored_findings(response):
                 'startLine': item.get('startLine'), 'endLine': item.get('endLine'),
             }
     findings = []
-    for field in ('inferences', 'assumptions', 'limitations', 'contradictions'):
+    evidence_assessment = response.get("evidenceAssessment")
+    if isinstance(evidence_assessment, str) and evidence_assessment.strip():
+        findings.append({
+            "id": "evidence_assessment:0", "kind": "unclassified", "text": [{"t": evidence_assessment}],
+            "sources": [], "status": "normal",
+        })
+    for field in ("inferences", "contradictions"):
         for index, value in enumerate(response.get(field) or []):
-            text = value.get('description') if isinstance(value, dict) else value
+            text = value.get("description") if isinstance(value, dict) else value
             if not isinstance(text, str) or not text:
                 continue
-            references = value.get('sourceIds', []) if isinstance(value, dict) else []
+            references = value.get("sourceIds", []) if isinstance(value, dict) else []
             findings.append({
-                'id': f'{field}:{index}', 'kind': 'assumption' if field == 'assumptions' else 'unclassified',
-                'text': [{'t': text}], 'sources': [sources[key] for key in references if key in sources],
-                'status': 'normal',
+                "id": f"{field}:{index}", "kind": "unclassified",
+                "text": [{"t": text}], "sources": [sources[key] for key in references if key in sources],
+                "status": "normal",
             })
     return findings, list(sources.values())
 
@@ -263,7 +269,9 @@ def question_workspace(session, question, settings):
         'question': {**summary, 'status': question.status, 'framing': question.framing,
                      'context': [{'label': key, 'value': value} for key, value in question.framing.items()
                                  if isinstance(value, str)]},
-        'run': run, 'needs': needs, 'findings': findings, 'numbers': stored_numbers(response, latest.results.get('investigation') if latest else None),
+        'run': run, 'needs': needs, 'findings': findings,
+        'assumptions': response.get('assumptions') or [], 'missingInformation': response.get('missingInformation') or [],
+        'numbers': stored_numbers(response, latest.results.get('investigation') if latest else None),
         'criteria': [], 'options': options, 'decision': current, 'artifacts': artifact_data(artifacts),
         'runHistory': [{**item, 'number': len(history) - index, 'startedAt': item['createdAt'],
                         'summary': item['status']} for index, item in enumerate(history[1:], 1)],

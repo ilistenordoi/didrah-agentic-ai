@@ -45,6 +45,7 @@ export interface StrategyConsultation {
   missingInformation: string[];
   limitations: string[];
   completenessStatus: 'complete' | 'partial';
+  partialReason?: 'invalid_script' | null;
   omittedFields: string[];
   calculationEvidence: CalculationEvidence | null;
   calculationStatus: 'executed' | 'needs_clarification' | 'unsupported' | 'calculation_failed';
@@ -172,12 +173,13 @@ export function parseStrategyConsultation(value: unknown, projectId: string): St
       !isStringArray(value.assumptions) || !isStringArray(value.missingInformation) ||
       !isStringArray(value.limitations) ||
       !['complete', 'partial'].includes(String(value.completenessStatus)) ||
+      (value.partialReason != null && (value.completenessStatus !== 'partial' || value.partialReason !== 'invalid_script')) ||
       !isStringArray(value.omittedFields) ||
       value.omittedFields.some(field => !consultationFields.has(field)) ||
       new Set(value.omittedFields).size !== value.omittedFields.length ||
       (value.completenessStatus === 'complete' && (value.alternatives.length < 2 || value.omittedFields.length > 0)) ||
       (value.completenessStatus === 'complete' && !isString(value.strategicAssessment)) ||
-      (value.completenessStatus === 'partial' && (value.omittedFields.length === 0 || value.alternatives.length === 1))) {
+      (value.completenessStatus === 'partial' && ((value.omittedFields.length === 0 && value.partialReason !== 'invalid_script') || value.alternatives.length === 1))) {
     return invalidResponse();
   }
   const calculationEvidence = readCalculationEvidence(value.calculationEvidence, projectId);
@@ -201,6 +203,7 @@ export function parseStrategyConsultation(value: unknown, projectId: string): St
     missingInformation: value.missingInformation,
     limitations: value.limitations,
     completenessStatus: value.completenessStatus as StrategyConsultation['completenessStatus'],
+    partialReason: value.partialReason === 'invalid_script' ? value.partialReason : null,
     omittedFields: value.omittedFields,
     calculationEvidence,
     calculationStatus: value.calculationStatus as StrategyConsultation['calculationStatus'],

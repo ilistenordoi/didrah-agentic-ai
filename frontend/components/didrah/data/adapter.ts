@@ -29,7 +29,7 @@ export interface DidrahAdapter {
   attachSource?(projectId: string, questionId: string, fileId: string, category?: string): Promise<void>;
   detachSource?(projectId: string, questionId: string, fileId: string): Promise<void>;
   loadReadiness?(projectId: string, questionId: string): Promise<QuestionReadiness>;
-  startAnalysis?(projectId: string, questionId: string, input?: { adaptive?: boolean }): Promise<void>;
+  startAnalysis?(projectId: string, questionId: string, input?: { adaptive?: boolean; reason?: "retry" }): Promise<void>;
   continueAnalysis?(projectId: string, questionId: string, runId: string, input: { clarificationId: string; answer: string }): Promise<void>;
   approveArtifact?(projectId: string, versionId: string): Promise<void>;
 

@@ -44,6 +44,8 @@ export interface QuestionWorkspace {
   readiness?: QuestionReadiness;
   needs: NeedsYouItem[];
   findings: Finding[];
+  assumptions?: string[];
+  missingInformation?: string[];
   numbers: Record<string, NumberValue>;
   criteria: Criterion[];
   options: StrategicOption[];

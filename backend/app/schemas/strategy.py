@@ -169,6 +169,7 @@ class StrategyConsultationRead(ProjectSchema):
     missing_information: list[str] = Field(max_length=20)
     limitations: list[str] = Field(max_length=20)
     completeness_status: Literal["complete", "partial"] = "complete"
+    partial_reason: Literal["invalid_script"] | None = None
     omitted_fields: list[str] = Field(default_factory=list, max_length=10)
     calculation_evidence: CalculationEvidence | None = None
     calculation_status: Literal["executed", "needs_clarification", "unsupported", "calculation_failed"]

@@ -28,6 +28,7 @@ from app.schemas.strategy import (
     StrategyConsultationPartialModelOutput,
     StrategyConsultationRead,
 )
+from app.services.analytical_tools import BudgetExceeded
 from app.services.llm_provider import InvalidProviderResponse, ProviderUnavailable, complete_json, consultation_stage
 from app.services.evidence_search import search_project
 from app.services.question_calculation import (
@@ -267,6 +268,97 @@ def _has_expected_language(text: str, expected: str) -> bool:
     return other_letters / measured_letters <= 0.55
 
 
+_LATIN_WORD = re.compile(r"[^\W\d_]+")
+_SENTENCE_BREAK = re.compile(r"[؟!?؛;\n]|[.](?=\s|$)")
+_FOREIGN_SCRIPTS = ("CJK ", "HIRAGANA ", "KATAKANA", "HANGUL ", "CYRILLIC ", "KANGXI ",
+                    "IDEOGRAPHIC ITERATION MARK", "VERTICAL IDEOGRAPHIC ITERATION MARK")
+_REFERENCE_FIELDS = {
+    "evidence_source_ids", "source_ids", "calculation_ids", "cited_source_ids",
+    "cited_calculation_ids", "reference_id",
+}
+_CLAIM_METADATA = {"kind", "metric", "field", "quote"}
+_PERSIAN_RETRY_LINE = "فقط فارسی بنویس؛ هیچ حرف چینی، ژاپنی، کره‌ای یا کلمه لاتین بی‌ربط به کار نبر."
+_INVALID_SCRIPT_LIMITATION = "بخشی از متن مدل نویسه‌های نامعتبر داشت"
+
+
+def _latin_words(text):
+    for word in _LATIN_WORD.finditer(text):
+        # Latin and Persian can belong to the same Unicode word. Split by script.
+        start = None
+        for position in range(word.start(), word.end()):
+            if unicodedata.name(text[position], "").startswith("LATIN "):
+                if start is None:
+                    start = position
+            elif start is not None:
+                if position - start >= 3:
+                    yield start, position
+                start = None
+        if start is not None and word.end() - start >= 3:
+            yield start, word.end()
+
+
+def _text_values(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _text_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _text_values(item)
+
+
+def _cited_ids(data):
+    for key, value in data.items():
+        if key in {"evidence_source_ids", "source_ids", "cited_source_ids"}:
+            yield from value or []
+        elif key in {"alternatives", "contradictions"}:
+            for item in value or []:
+                yield from _cited_ids(item)
+
+
+def _clean_stage_scripts(data, manager_words, candidates):
+    allowed = set(manager_words)
+    for identifier in _cited_ids(data):
+        if identifier in candidates:
+            for value in _text_values(candidates[identifier]):
+                allowed.update(value[a:b].casefold() for a, b in _latin_words(value))
+    count = 0
+
+    def clean(value, field=None):
+        nonlocal count
+        if isinstance(value, str):
+            # Detect foreign scripts before removing anything, so the original word boundaries
+            # and mixed-script spelling remain available to the check.
+            bad = {i for i, char in enumerate(value)
+                   if unicodedata.name(char, "").startswith(_FOREIGN_SCRIPTS)}
+            start = 0
+            for boundary in [*_SENTENCE_BREAK.finditer(value), None]:
+                end = boundary.start() if boundary else len(value)
+                sentence = value[start:end]
+                if any(0x0600 <= ord(char) <= 0x08FF and char.isalpha() for char in sentence):
+                    for left, right in _latin_words(sentence):
+                        if sentence[left:right].casefold() not in allowed:
+                            bad.update(range(start + left, start + right))
+                if boundary:
+                    start = boundary.end()
+            if not bad:
+                return value
+            count += len(bad)
+            return re.sub(r" {2,}", " ", "".join(
+                char if i not in bad else " " for i, char in enumerate(value)
+            )).strip()
+        if isinstance(value, list):
+            return [item for raw in value if (item := clean(raw, field)) != ""]
+        if isinstance(value, dict):
+            return {key: item if key in _REFERENCE_FIELDS or
+                    (field == "claims_for_review" and key in _CLAIM_METADATA) else clean(item, key)
+                    for key, item in value.items()}
+        return value
+
+    return clean(data), count
+
+
 def _has_duplicate_alternatives(
     result: StrategyConsultationModelOutput | StrategyConsultationPartialModelOutput,
 ) -> bool:
@@ -309,6 +401,7 @@ def consult(
     checkpoint=None,
     tool_executor=None,
     provider_budget=None,
+    provider_retry_budget=None,
     investigation_context=None,
     allowed_file_ids=None,
     question_context=None,
@@ -513,14 +606,65 @@ def consult(
         calculation_status,
     )
 
-    try:
+    candidates_for_language = {item["source_id"]: item for item in candidates}
+    manager_words = {
+        value[a:b].casefold()
+        for value in _text_values([question, (question_context or {}).get("framing"),
+                                   (question_context or {}).get("clarificationAnswers"),
+                                   (investigation_context or {}).get("managerContext")])
+        for a, b in _latin_words(value)
+    }
+    script_limited = False
+
+    def generate_stage(prompt, stage, remaining_stages):
+        nonlocal script_limited
+
+        def generate(messages):
+            with consultation_stage(stage):
+                return _parse_stage(complete_json(messages, settings), stage=stage)
+
         if provider_budget:
             provider_budget()
-        with consultation_stage("assessment"):
-            assessment_raw = complete_json(assessment_prompt, settings)
-    except (ProviderUnavailable, InvalidProviderResponse):
-        raise
-    assessment, assessment_missing = _parse_stage(assessment_raw, stage="assessment")
+        data, missing = generate(prompt)
+        if response_language != "Persian" or data is None:
+            return data, missing
+        cleaned, count = _clean_stage_scripts(data, manager_words, candidates_for_language)
+        if not count:
+            return data, missing
+        logger.info("Strategy consultation invalid_script_character_count=%d", count)
+
+        retry_prompt = [{**prompt[0], "content": prompt[0]["content"] + "\n" + _PERSIAN_RETRY_LINE},
+                        *prompt[1:]]
+        try:
+            if provider_retry_budget:
+                provider_retry_budget(remaining_stages)
+            elif provider_budget:
+                provider_budget()
+            retry, retry_missing = generate(retry_prompt)
+        except (BudgetExceeded, ProviderUnavailable, InvalidProviderResponse):
+            retry = None
+        if retry is not None:
+            retry_cleaned, retry_count = _clean_stage_scripts(retry, manager_words, candidates_for_language)
+            if not retry_count:
+                return retry, retry_missing
+            logger.info("Strategy consultation invalid_script_character_count=%d", retry_count)
+            cleaned, missing = retry_cleaned, retry_missing
+
+        script_limited = True
+        # A required field that became empty after stripping cannot count as validated output.
+        models = {"assessment": AssessmentStagePartialOutput, "critical_analysis": CriticalAnalysisStagePartialOutput,
+                  "alternatives": AlternativesStagePartialOutput}
+        retained = {}
+        for key, value in cleaned.items():
+            try:
+                models[stage].model_validate({key: value})
+            except ValidationError:
+                missing.add(key)
+            else:
+                retained[key] = value
+        return retained, missing
+
+    assessment, assessment_missing = generate_stage(assessment_prompt, "assessment", 2)
     assessment_fields = set(AssessmentStageOutput.model_fields)
     assessment_complete = assessment is not None and not assessment_missing
     if assessment is None:
@@ -604,11 +748,7 @@ def consult(
         {"role": "user", "content": json.dumps(critical_user_context, ensure_ascii=False)},
     ]
     try:
-        if provider_budget:
-            provider_budget()
-        with consultation_stage("critical_analysis"):
-            critical_raw = complete_json(critical_prompt, settings)
-        critical_data, critical_missing = _parse_stage(critical_raw, stage="critical_analysis")
+        critical_data, critical_missing = generate_stage(critical_prompt, "critical_analysis", 1)
     except (ProviderUnavailable, InvalidProviderResponse) as exc:
         logger.warning("Strategy consultation stage=critical_analysis status=provider_error category=%s assessment_context_included=%s",
                        getattr(exc, "category", "provider_unavailable"), critical_context_included)
@@ -703,11 +843,7 @@ def consult(
         {"role": "user", "content": json.dumps(alternatives_user_context, ensure_ascii=False)},
     ]
     try:
-        if provider_budget:
-            provider_budget()
-        with consultation_stage("alternatives"):
-            alternatives_raw = complete_json(alternatives_prompt, settings)
-        alternative_data, alternatives_missing = _parse_stage(alternatives_raw, stage="alternatives")
+        alternative_data, alternatives_missing = generate_stage(alternatives_prompt, "alternatives", 0)
     except (ProviderUnavailable, InvalidProviderResponse) as exc:
         logger.warning("Strategy consultation stage=alternatives status=provider_error category=%s assessment_context_included=%s",
                        getattr(exc, "category", "provider_unavailable"), assessment_context_included)
@@ -785,6 +921,9 @@ def consult(
         # Reserve one slot for the backend-known limitation even when the model uses the output cap.
         limitations = [*limitations[:19], missing]
 
+    if script_limited:
+        limitations = [*limitations[-19:], _INVALID_SCRIPT_LIMITATION]
+
     def manager_text(value):
         if not value or response_language != 'Persian':
             return value
@@ -811,7 +950,8 @@ def consult(
         assumptions=[manager_text(line) for line in result.assumptions or []],
         missing_information=[manager_text(line) for line in result.missing_information or []],
         limitations=[manager_text(line) for line in limitations],
-        completeness_status="partial" if omitted_fields else "complete",
+        completeness_status="partial" if omitted_fields or script_limited else "complete",
+        partial_reason="invalid_script" if script_limited else None,
         omitted_fields=omitted_fields,
         calculation_evidence=calculation_evidence,
         calculation_status=calculation_status,

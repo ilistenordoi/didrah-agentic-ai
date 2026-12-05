@@ -257,3 +257,13 @@ test('artifact history validates project scope and integer version', async () =>
   record.projectId = 'other-project';
   await assert.rejects(api.listArtifacts(scope), { code: 'invalid_response' });
 });
+
+test('language-quality partial consultation can retain all sections', async () => {
+  const cleaned = { ...consultation, completenessStatus: 'partial',
+    partialReason: 'invalid_script', limitations: ['بخشی از متن مدل نویسه‌های نامعتبر داشت'] };
+  const api = createStrategyApi('http://localhost:8000/api/v1', async () => jsonResponse(cleaned));
+  const result = await api.consult(projectId, 'پرسش راهبردی');
+  assert.equal(result.partialReason, 'invalid_script');
+  assert.equal(result.alternatives.length, 2);
+  assert.deepEqual(result.omittedFields, []);
+});

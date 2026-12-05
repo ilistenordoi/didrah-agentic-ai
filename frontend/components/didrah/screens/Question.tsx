@@ -163,7 +163,7 @@ function EvidenceSection() {
 }
 
 function FindingsSection({ go }: { go: (r: Route) => void }) {
-  const { findings, needs, numbers, state, dispatch, options, evidenceLinks, evidenceGaps, hasEvidenceLinks } = useStore();
+  const { findings, needs, numbers, state, dispatch, options, evidenceLinks, evidenceGaps, hasEvidenceLinks, run, missingInformation, assumptions } = useStore();
   const open = needs.filter((n) => !n.answer);
   const focus = options.find((o) => o.id === state.focusOptionId);
   const view = hasEvidenceLinks ? state.findingsView : "list";
@@ -191,7 +191,19 @@ function FindingsSection({ go }: { go: (r: Route) => void }) {
                 <li key={number.id}><bdi>{number.provenance.metric}</bdi>{" "}<NumberChip value={number}
                   selected={number.id === state.selectedNumberId} onOpen={id => dispatch({ type: "selectNumber", id })} /></li>
               ))}</ul>
-            </section>}
+              {assumptions.length > 0 && <div className="mt-4">
+          <h3 className="font-semibold">فرض‌ها</h3>
+          <ul className="list-disc ps-6">{assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </div>}
+        {missingInformation.length > 0 && <div className="mt-4">
+          <h3 className="font-semibold">داده‌هایی که کم است</h3>
+          <ul className="list-disc ps-6">{missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </div>}
+        {!!run?.limitations.length && <details className="mt-4 rounded-control border border-line p-3">
+          <summary className="cursor-pointer font-semibold">محدودیت‌های این اجرا ({fa(run.limitations.length)})</summary>
+          <ul className="mt-2 list-disc ps-6 text-label">{run.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </details>}
+      </section>}
             <div className="mt-3 grid gap-3">
               {findings.map((f) => (
                 <FindingCard key={f.id} finding={f} numbers={numbers} selectedNumberId={state.selectedNumberId} onOpenNumber={(id) => dispatch({ type: "selectNumber", id })} onAsk={(id) => dispatch({ type: "ask", findingId: id })} />
@@ -244,13 +256,20 @@ const trustHelp = {
 } as const;
 
 function OptionsSection({ go }: { go: (r: Route) => void }) {
-  const { options, state, dispatch, eligibility, criteria, hasEvidenceLinks } = useStore();
+  const { options, state, dispatch, eligibility, criteria, hasEvidenceLinks, run, canStart, next } = useStore();
+  const partial = run?.state === "partial";
   return (
     <section>
       <SectionTitle hint={`${fa(options.length)} گزینه ممکن، کنار هم.${hasEvidenceLinks ? " پشتوانه هر گزینه را ببینید،" : ""} به معیارهای خودتان امتیاز بدهید و یکی را انتخاب کنید.`} aside={<span className="text-label text-muted">امتیازها را شما می‌دهید؛ دیدراه وزن‌دهی پنهان ندارد</span>}>گزینه‌ها</SectionTitle>
+      {partial && <Card className="mb-3 flex flex-wrap items-center gap-3 p-3">
+        <p>این اجرا کامل نشد؛ گزینه‌ها فقط برای مطالعه‌اند. برای ثبت تصمیم، بررسی را دوباره اجرا کنید.</p>
+        <Button variant="primary" disabled={state.busy || next.kind === "running"}
+          unavailableReason={!canStart && !state.busy ? "برای شروع، آمادگی منابع را بررسی کنید." : undefined}
+          onClick={() => dispatch({ type: "retry" })}>اجرای دوباره</Button>
+      </Card>}
       <OptionBoard.Root options={options} label="مقایسه گزینه‌ها" pathOptionId={state.focusOptionId} onShowPath={hasEvidenceLinks ? (id) => dispatch({ type: "focus", optionId: id }) : undefined}>
         {criteria.map((c) => <OptionBoard.Criterion key={c.id} criterion={c} onRate={(o, cr, r) => dispatch({ type: "rate", optionId: o, criterionId: cr, rating: r })} />)}
-        <OptionBoard.Actions chosenId={state.chosenOptionId} onChoose={(id) => { dispatch({ type: "choose", optionId: id }); go("q-decision"); }} unavailableReason={eligibility.eligible ? undefined : eligibility.reason ?? "امکان ثبت تصمیم وجود ندارد."} />
+        {!partial && <OptionBoard.Actions chosenId={state.chosenOptionId} onChoose={(id) => { dispatch({ type: "choose", optionId: id }); go("q-decision"); }} unavailableReason={eligibility.eligible ? undefined : eligibility.reason ?? "امکان ثبت تصمیم وجود ندارد."} />}
       </OptionBoard.Root>
       {options.some(option => option.content) && <ul className="mt-4 grid gap-3 md:grid-cols-2">
         {options.map(option => option.content && <li key={option.id}><Card className="p-4">
@@ -260,10 +279,10 @@ function OptionsSection({ go }: { go: (r: Route) => void }) {
             <ul className="list-disc ps-5">{option.content.risks.map((risk, index) => <li key={index}>{risk}</li>)}</ul></>}
         </Card></li>)}
       </ul>}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      {!partial && <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button variant="ghost" icon="pen" onClick={() => go("q-decision")}>تصمیم خودم را می‌نویسم</Button>
         {!eligibility.eligible && <span className="text-label text-attention">{eligibility.reason}</span>}
-      </div>
+      </div>}
     </section>
   );
 }

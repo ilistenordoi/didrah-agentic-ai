@@ -205,7 +205,12 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
           void run(() => adapter.approveDecision(projectId, qid, w.decision!.id), "سند تأیید شد.");
         }
         return;
-      case "retry": if (w?.canStart !== false) void run(() => adapter.retryRun(projectId, qid), undefined, true); return;
+      case "retry":
+        if (w?.canStart !== false) void run(
+          () => adapter.startAnalysis ? adapter.startAnalysis(projectId, qid, { reason: "retry" }) : adapter.retryRun(projectId, qid),
+          undefined, true,
+        );
+        return;
       case "selectNumber": setQuery({ number: a.id }); return;
       case "ask": setAsk(a.findingId); return;
       case "toast": setToast(a.text); return;
@@ -229,6 +234,8 @@ function useDidrahValue(adapter: DidrahAdapter, projectId: string, base: string,
       run: w.run,
       needs: w.needs,
       findings: w.findings,
+      assumptions: w.assumptions ?? [],
+      missingInformation: w.missingInformation ?? [],
       options: applyRatings(w.options, ratings),
       criteria: w.criteria,
       artifacts: w.artifacts,

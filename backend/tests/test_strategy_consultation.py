@@ -1242,3 +1242,94 @@ def test_missing_evidence_assessment_can_be_recovered_in_existing_critical_call(
     assert result["completenessStatus"] == "complete"
     assert result["evidenceAssessment"] == "One unverified source reports trust; it cannot establish causation."
     assert calls == ["assessment", "critical_analysis", "alternatives"]
+
+
+@pytest.mark.parametrize("retry_clean", [True, False])
+def test_persian_foreign_script_retries_once_and_keeps_safe_text(monkeypatch, setup_route, caplog, retry_clean):
+    caplog.set_level("INFO")
+    calls = []
+    baseline = json.loads(valid_persian_output())
+
+    def provider(messages, settings):
+        stage = json.loads(messages[1]["content"])["stage"]
+        is_retry = strategy._PERSIAN_RETRY_LINE in messages[0]["content"]
+        calls.append((stage, is_retry))
+        result = dict(baseline)
+        if stage == "assessment" and (not is_retry or not retry_clean):
+            result["strategic_assessment"] = "دلیل确切 افت فروش برای اijuven شهری و برای halves دوم سال روشن نیست."
+        return result
+
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: candidate_sources())
+    _set_staged_provider(monkeypatch, provider)
+    response = asyncio.run(request(payload={"question": "علت افت فروش چه بوده است؟"}))
+    assert response.status_code == 200
+    assert calls == [("assessment", False), ("assessment", True), ("critical_analysis", False), ("alternatives", False)]
+    result = response.json()
+    assert result["completenessStatus"] == ("complete" if retry_clean else "partial")
+    assert result["partialReason"] == (None if retry_clean else "invalid_script")
+    assert (strategy._INVALID_SCRIPT_LIMITATION in result["limitations"]) is not retry_clean
+    if not retry_clean:
+        assert "افت فروش" in result["strategicAssessment"]
+    for contaminant in ("确切", "ijuven", "halves"):
+        assert contaminant not in response.text
+        assert contaminant not in caplog.text
+    assert "invalid_script_character_count=14" in caplog.text
+
+
+def test_persian_brand_names_manager_context_cited_files_and_ids_are_allowed(monkeypatch, setup_route):
+    sources = candidate_sources()
+    sources["documents"][0]["file_name"] = "tracker.pdf"
+    baseline = json.loads(valid_persian_output(SEGMENT_ID))
+    baseline["strategic_assessment"] = "برای برند Acme و محصول Nimbus با شناسه A01، اقدام آزمایشی پیشنهاد می‌شود."
+    baseline["alternatives"][0]["rationale"] = "شواهد tracker.pdf برای مقایسه در دسترس است."
+    provider = Mock(return_value=baseline)
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: sources)
+    _set_staged_provider(monkeypatch, provider)
+    result = strategy.consult(
+        setup_route, PROJECT_ID, "برای برند Acme چه راهی مناسب است؟", SimpleNamespace(),
+        question_context={"framing": {"context": "محصول Nimbus"}, "missingEvidence": []},
+    )
+    assert result.completeness_status == "complete"
+    assert provider.call_count == 3
+    assert all(term in result.strategic_assessment for term in ("Acme", "Nimbus", "A01"))
+    assert "tracker.pdf" in result.alternatives[0].rationale
+
+
+def test_foreign_script_retry_respects_budget_and_preserves_later_stages(monkeypatch, setup_route):
+    baseline = json.loads(valid_persian_output())
+    baseline["strategic_assessment"] = "علت این افت продаж در اطلاعات فعلی مشخص نیست."
+    provider = Mock(return_value=baseline)
+    budget = Mock()
+    retry = Mock(side_effect=strategy.BudgetExceeded("provider_retry_budget"))
+    monkeypatch.setattr(strategy, "search_project", lambda *a, **k: candidate_sources())
+    _set_staged_provider(monkeypatch, provider)
+    result = strategy.consult(
+        setup_route, PROJECT_ID, "علت افت فروش چه بوده است؟", SimpleNamespace(),
+        provider_budget=budget, provider_retry_budget=retry,
+    )
+    retry.assert_called_once_with(2)
+    assert provider.call_count == budget.call_count == 3
+    assert result.completeness_status == "partial"
+    assert len(result.alternatives) == 2
+    assert "продаж" not in result.strategic_assessment
+    assert strategy._INVALID_SCRIPT_LIMITATION in result.limitations
+
+
+def test_foreign_script_filter_checks_nested_prose_without_altering_references():
+    payload = {
+        "contradictions": [{"description": "گزارش 出指 با داده‌ها سازگار نیست.", "source_ids": ["source:exact"]}],
+        "alternatives": [{
+            "title": "بازبینی カタカナ", "description": "بررسی 한글 و انتخاب راه",
+            "rationale": "بررسی نیمه دوم سال با داده‌های جدید", "risks": ["داده halves دوم سال ناقص است."],
+            "cited_source_ids": ["source:exact"], "cited_calculation_ids": ["calc:exact"],
+        }],
+    }
+    cleaned, count = strategy._clean_stage_scripts(payload, set(), {})
+    assert count == 14
+    assert cleaned["contradictions"][0]["source_ids"] == ["source:exact"]
+    assert cleaned["contradictions"][0]["description"] == "گزارش با داده‌ها سازگار نیست."
+    option = cleaned["alternatives"][0]
+    assert option["title"] == "بازبینی"
+    assert option["description"] == "بررسی و انتخاب راه"
+    assert option["risks"] == ["داده دوم سال ناقص است."]
+    assert option["cited_calculation_ids"] == ["calc:exact"]

@@ -83,10 +83,13 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
             merged[key] = matches[:10]
         return merged
 
-    def before_provider():
+    def before_provider(reserve=0):
         session.refresh(run)
         if run.status == 'cancelled' or run.error_code == 'interrupted':
             raise RunStopped()
+        if reserve and (budget.provider_calls + reserve >= settings.max_run_provider_calls
+                        or budget.iterations + reserve >= settings.max_run_iterations):
+            raise BudgetExceeded("provider_retry_budget")
         budget.provider()
 
     try:
@@ -118,7 +121,7 @@ def execute_run(session, project_id, request, settings, access, *, continuation=
             extra.update(scope, question_context=question_context)
         result = consult(session, project_id, request.question, settings,
                          request.calculation_request, checkpoint=checkpoint, tool_executor=tool_executor,
-                         provider_budget=before_provider, **extra)
+                         provider_budget=before_provider, provider_retry_budget=before_provider, **extra)
     except RunStopped:
         session.rollback()
         session.refresh(run)

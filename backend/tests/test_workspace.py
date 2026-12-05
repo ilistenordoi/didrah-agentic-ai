@@ -37,6 +37,8 @@ def test_workspace_state_snapshots(run_workspace, engine, status, label, next_st
                 conn.execute(sa.delete(PersistedAlternative).where(PersistedAlternative.run_id == rid))
             if status == 'awaiting_decision':
                 data['response']['assumptions'] = ['Recorded assumption']
+                data['response']['limitations'] = ['Backend caveat']
+                data['response']['missingInformation'] = ['Missing sample size']
                 data['response']['calculationEvidence'] = {
                     'calculationId': 'calc:fixture', 'result': {'sum': 12.5, 'groups': [{'value': 'North', 'sum': 3.5}]},
                     'provenance': {'sourceUnit': 'kg', 'fileName': 'market.csv', 'filters': []},
@@ -63,7 +65,12 @@ def test_workspace_state_snapshots(run_workspace, engine, status, label, next_st
         assert (number['value'], number['unit'], number['provenance']['filters']) == (12.5, 'kg', [])
         group = detail['numbers']['calc:fixture:groups.0.sum']
         assert (group['value'], group['group'], group['unit']) == (3.5, 'North', 'kg')
-        assert any(item['kind'] == 'assumption' for item in detail['findings'])
+        assert detail['assumptions'] == ['Recorded assumption']
+        assert detail['run']['limitations'] == ['Backend caveat']
+        assert detail['missingInformation'] == ['Missing sample size']
+        finding_text = [segment['t'] for item in detail['findings'] for segment in item['text']]
+        assert finding_text
+        assert not {'Recorded assumption', 'Backend caveat', 'Missing sample size'} & set(finding_text)
         assert [item['title'] for item in detail['options']] == ['Research', 'Pilot']
     else:
         assert detail['numbers'] == {}
